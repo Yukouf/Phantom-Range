@@ -1,0 +1,106 @@
+# Architecture d'ORCA : la boucle adaptative
+
+Phantom Range n'est pas une chaîne figée attaque → détection → rapport. C'est un lab purple team qui **s'adapte en temps réel** des deux côtés : l'attaque change de technique selon ce qui a été vu, la défense comble les angles morts qu'elle découvre, et l'IA qui enquête apprend de ses propres rapports.
+
+Tout tourne sur une seule machine (RTX 5070 12 Go, 32 Go de RAM) dans un cluster k3s. Le cyber-range n'a **aucune sortie réseau**.
+
+```mermaid
+flowchart LR
+    subgraph RED[Attaque adaptative]
+        CAT[Catalogue<br/>Atomic Red Team<br/>Stratus Red Team] --> PLAN[Planificateur red team]
+    end
+    subgraph RANGE[Cyber-range, egress bloqué]
+        T[Cibles<br/>Juice Shop, pods]
+    end
+    subgraph BLUE[Détection]
+        F[Falco<br/>audit k8s]
+    end
+    subgraph ORCA[Agent ORCA]
+        G[Gateway + MCP tools] --> V[vLLM<br/>7B AWQ + LoRA]
+        MEM[(Mémoire<br/>rapports + verdicts)] <--> G
+    end
+    subgraph DEF[Défense adaptative]
+        R[Règle Falco /<br/>NetworkPolicy proposée] --> RE[Rejeu de validation]
+    end
+    PLAN -->|technique| T
+    T -->|syscalls| F
+    F -->|alerte| G
+    F -.->|non détecté| PLAN
+    G -->|rapport ATT&CK| MEM
+    PLAN -.->|technique ratée| G
+    G --> R
+    RE -->|validée| F
+    MEM -->|rapports validés| LORA[Réentraînement LoRA<br/>chaque nuit]
+    LORA -->|adaptateur chargé à chaud| V
+```
+
+## 1. Attaque adaptative
+
+Le red team ne joue pas un script fixe. Un planificateur choisit la prochaine technique dans un **catalogue connu** et l'enchaîne selon le résultat de la précédente :
+
+- **Atomic Red Team** pour les techniques côté hôte et conteneur (exécution, persistance, découverte, accès aux secrets…)
+- **Stratus Red Team** pour les techniques propres à Kubernetes
+
+Règles de décision (première version) :
+
+- technique détectée → on passe à une variante de la même tactique, ou à la tactique suivante de la kill chain ;
+- technique non détectée → on la note comme angle mort (elle part vers la défense adaptative) et on avance dans la chaîne.
+
+Limites strictes :
+
+- **aucun malware inventé** : uniquement des techniques publiées et référencées ATT&CK ;
+- tout s'exécute **dans le range**, avec une NetworkPolicy deny-all en sortie. Rien ne sort du cluster.
+
+## 2. Défense adaptative
+
+Quand une technique passe sans alerte, l'agent ORCA propose une correction :
+
+- une **règle Falco** (syscall, fichier, processus) ;
+- ou une **NetworkPolicy** (flux qui n'aurait pas dû être possible).
+
+La correction n'est appliquée qu'après un **rejeu de validation** :
+
+1. on rejoue la technique ratée → l'alerte doit maintenant se déclencher ;
+2. on rejoue le trafic normal de référence (navigation Juice Shop, probes, jobs du cluster) → **aucune** fausse alerte ne doit apparaître.
+
+Si l'un des deux échoue, la règle est rejetée et le rapport garde la trace de l'essai. Les règles validées sont versionnées dans le dépôt.
+
+## 3. L'IA apprend de ses rapports
+
+Deux mécanismes, à deux vitesses :
+
+- **Mémoire (en ligne)** : chaque rapport est indexé avec son verdict (vrai positif, faux positif, règle validée ou rejetée). Pendant une enquête, l'agent cherche les cas proches dans cette mémoire et s'en sert comme contexte.
+- **Réentraînement LoRA (hors ligne, chaque nuit)** : les rapports validés servent de jeu d'entraînement pour un adaptateur LoRA sur le modèle 7B. Le nouvel adaptateur est **chargé à chaud** dans vLLM.
+
+Contrainte matérielle : avec 12 Go de VRAM, on ne peut pas entraîner et servir en même temps. La nuit, vLLM est arrêté (ou réduit), l'entraînement tourne, puis vLLM redémarre avec l'adaptateur. Chaque version d'adaptateur est notée sur un jeu d'évaluation fixe avant d'être promue ; sinon on garde la précédente.
+
+## 4. Ce qu'affiche Grafana
+
+- couverture ATT&CK (techniques jouées / détectées / non détectées) ;
+- temps de détection par technique ;
+- règles ajoutées par la défense adaptative, avec leur résultat de rejeu ;
+- score de chaque version de l'IA (modèle de base, puis adaptateurs LoRA successifs) ;
+- santé du socle : VRAM, TTFT et tokens/s de vLLM.
+
+## 5. Ordre de construction
+
+| Phase | Contenu | Fini quand |
+|-------|---------|------------|
+| 1. Socle | WSL2/Linux, k3s + GPU, vLLM 7B AWQ, Juice Shop isolé, Falco | vLLM répond sur le GPU depuis le cluster, Juice Shop sans sortie réseau, Falco alerte sur un shell dans un pod |
+| 2. Chaîne simple | Scénario fixe → Falco → Gateway ORCA → rapport ATT&CK | Un rapport est produit pour une alerte réelle |
+| 3. Défense adaptative | Proposition de règle Falco / NetworkPolicy + rejeu de validation | Une technique ratée devient détectée sans nouvelle fausse alerte |
+| 4. Attaque adaptative | Planificateur sur Atomic / Stratus Red Team | La chaîne d'attaque change selon les détections |
+| 5. Mémoire et LoRA | Recherche dans les rapports passés, réentraînement nocturne, chargement à chaud | Un adaptateur bat le modèle de base sur le jeu d'évaluation |
+
+## Choix du socle (phase 1)
+
+| Élément | Choix | Pourquoi |
+|---------|-------|----------|
+| Hôte | WSL2 Ubuntu sur Windows 11 | Pas de double démarrage ; GPU accessible via le pilote Windows |
+| Cluster | k3s | Léger, un seul nœud |
+| GPU dans le cluster | NVIDIA Container Toolkit + device plugin | Expose `nvidia.com/gpu` aux pods |
+| Modèle | Qwen2.5-7B-Instruct-AWQ | Tient dans 12 Go avec de la place pour le cache KV |
+| Détection | Falco, pilote modern eBPF | Pas de module noyau à compiler ; **à valider sous le noyau WSL2** |
+| Cible | OWASP Juice Shop, namespace `range` | NetworkPolicy deny-all egress |
+
+Le point de risque est Falco sous WSL2 : le noyau Microsoft doit exposer BTF et les hooks eBPF nécessaires. S'il ne le fait pas, l'alternative est une VM Linux (Hyper-V, avec GPU passthrough limité) ou un double démarrage.

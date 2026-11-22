@@ -1,0 +1,68 @@
+# Cyber-range : OWASP Juice Shop, aucune sortie réseau (k3s applique les NetworkPolicy via kube-router).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: range
+  labels:
+    phantom-range/zone: range
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all-egress
+  namespace: range
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress: []   # rien ne sort, même pas le DNS
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ingress-from-cluster-only
+  namespace: range
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: juice-shop
+  namespace: range
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: juice-shop
+  template:
+    metadata:
+      labels:
+        app: juice-shop
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: juice-shop
+          image: bkimminich/juice-shop:v17.3.0
+          ports:
+            - containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 3000
+            initialDelaySeconds: 15
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: juice-shop
+  namespace: range
+spec:
+  selector:
+    app: juice-shop
+  ports:
+    - port: 3000
+      targetPort: 3000

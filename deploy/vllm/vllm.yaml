@@ -1,0 +1,91 @@
+# vLLM : Qwen2.5-7B-Instruct-AWQ sur la RTX 5070 (12 Go), API OpenAI sur le port 8000.
+# Namespace séparé du range : il a besoin de sortir vers Hugging Face au premier téléchargement.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: orca
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hf-cache
+  namespace: orca
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 30Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm
+  namespace: orca
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: vllm
+  template:
+    metadata:
+      labels:
+        app: vllm
+    spec:
+      runtimeClassName: nvidia
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:v0.11.0
+          args:
+            - --model=Qwen/Qwen2.5-7B-Instruct-AWQ
+            - --served-model-name=orca-base
+            - --quantization=awq_marlin
+            - --max-model-len=8192
+            - --gpu-memory-utilization=0.85
+            - --enable-lora
+            - --max-lora-rank=16
+          env:
+            - name: HF_HOME
+              value: /cache
+            # Permet de charger un adaptateur LoRA à chaud (phase 5).
+            - name: VLLM_ALLOW_RUNTIME_LORA_UPDATING
+              value: "true"
+          ports:
+            - containerPort: 8000
+          resources:
+            limits:
+              nvidia.com/gpu: 1
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 60
+          volumeMounts:
+            - name: cache
+              mountPath: /cache
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: cache
+          persistentVolumeClaim:
+            claimName: hf-cache
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm
+  namespace: orca
+spec:
+  selector:
+    app: vllm
+  ports:
+    - port: 8000
+      targetPort: 8000

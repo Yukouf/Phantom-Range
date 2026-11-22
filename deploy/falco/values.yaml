@@ -1,0 +1,16 @@
+# Falco (chart falcosecurity/falco) avec le pilote modern eBPF.
+# helm upgrade --install falco falcosecurity/falco -n falco --create-namespace -f deploy/falco/values.yaml
+driver:
+  kind: modern_ebpf
+collectors:
+  containerd:
+    enabled: true
+    socket: /run/k3s/containerd/containerd.sock
+  docker:
+    enabled: false
+  crio:
+    enabled: false
+falco:
+  json_output: true
+  priority: notice
+tty: true
