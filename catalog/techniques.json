@@ -1,41 +1,120 @@
 {
-  "_comment": "Techniques jouées dans le range. Commandes reprises des tests Atomic Red Team (adaptées à busybox). Rien ne sort du range : le namespace n'a aucune sortie réseau.",
+  "_comment": "Techniques jouées dans le range. Commandes reprises des tests Atomic Red Team (adaptées à busybox). Rien ne sort du range : le namespace n'a aucune sortie réseau. Chaque entrée a une clé unique (key) ; id = technique MITRE. Plusieurs variantes peuvent partager le même id.",
   "techniques": [
     {
+      "key": "T1059.004",
       "id": "T1059.004",
       "name": "Command and Scripting Interpreter: Unix Shell",
       "tactic": "execution",
       "source": "Atomic Red Team T1059.004",
-      "commands": ["sh -c 'id; whoami'"],
+      "commands": [
+        "sh -c 'id; whoami'"
+      ],
       "tty": true
     },
     {
+      "key": "T1003.008",
       "id": "T1003.008",
       "name": "OS Credential Dumping: /etc/passwd and /etc/shadow",
       "tactic": "credential_access",
       "source": "Atomic Red Team T1003.008 test 1",
-      "commands": ["cat /etc/shadow"]
+      "commands": [
+        "cat /etc/shadow"
+      ]
     },
     {
+      "key": "T1552.001",
       "id": "T1552.001",
       "name": "Unsecured Credentials: Credentials In Files",
       "tactic": "credential_access",
       "source": "Atomic Red Team T1552.001 (lecture de fichiers .env / credentials)",
-      "commands": ["cat /app/.env", "cat /app/.aws/credentials"]
+      "commands": [
+        "cat /app/.env",
+        "cat /app/.aws/credentials"
+      ]
     },
     {
+      "key": "T1083",
       "id": "T1083",
       "name": "File and Directory Discovery",
       "tactic": "discovery",
       "source": "Atomic Red Team T1083 / T1552.004 (recherche de clés et secrets)",
-      "commands": ["find / -xdev \\( -name '*.pem' -o -name '*.key' -o -name '.env' -o -name 'id_rsa' \\) 2>/dev/null"]
+      "commands": [
+        "find / -xdev \\( -name '*.pem' -o -name '*.key' -o -name '.env' -o -name 'id_rsa' \\) 2>/dev/null"
+      ]
     },
     {
+      "key": "T1105",
       "id": "T1105",
       "name": "Ingress Tool Transfer",
       "tactic": "command_and_control",
       "source": "Atomic Red Team T1105 (outil déposé puis exécuté)",
-      "commands": ["cp /bin/busybox /tmp/.tool && /tmp/.tool echo ok"]
+      "commands": [
+        "cp /bin/busybox /tmp/.tool && /tmp/.tool echo ok"
+      ]
+    },
+    {
+      "key": "T1059.004-notty",
+      "id": "T1059.004",
+      "name": "Unix Shell sans terminal (kubectl exec non interactif)",
+      "tactic": "execution",
+      "source": "Atomic Red Team T1059.004 (variante sans TTY)",
+      "commands": [
+        "sh -c 'id; whoami'"
+      ]
+    },
+    {
+      "key": "T1082",
+      "id": "T1082",
+      "name": "System Information Discovery",
+      "tactic": "discovery",
+      "source": "Atomic Red Team T1082 test 3 (Linux)",
+      "commands": [
+        "uname -a",
+        "cat /proc/version",
+        "cat /etc/os-release"
+      ]
+    },
+    {
+      "key": "T1613",
+      "id": "T1613",
+      "name": "Container and Resource Discovery",
+      "tactic": "discovery",
+      "source": "MITRE T1613 / Stratus Red Team (découverte depuis un conteneur)",
+      "commands": [
+        "cat /proc/1/cgroup",
+        "ls /var/run/secrets/kubernetes.io/serviceaccount 2>/dev/null; env | grep -i kube"
+      ]
+    },
+    {
+      "key": "T1552.001-grep",
+      "id": "T1552.001",
+      "name": "Credentials In Files (recherche grep)",
+      "tactic": "credential_access",
+      "source": "Atomic Red Team T1552.001 test 4 (grep de mots de passe)",
+      "commands": [
+        "grep -ri password /app"
+      ]
+    },
+    {
+      "key": "T1003.008-b64",
+      "id": "T1003.008",
+      "name": "/etc/shadow via commande obfusquée en base64 (T1027)",
+      "tactic": "credential_access",
+      "source": "Atomic Red Team T1027 test 1 (base64 décodé puis exécuté)",
+      "commands": [
+        "echo Y2F0IC9ldGMvc2hhZG93 | base64 -d | sh"
+      ]
+    },
+    {
+      "key": "T1105-shm",
+      "id": "T1105",
+      "name": "Outil déposé et exécuté depuis /dev/shm (tmpfs)",
+      "tactic": "command_and_control",
+      "source": "Atomic Red Team T1105 (variante tmpfs)",
+      "commands": [
+        "cp /bin/busybox /dev/shm/.t && /dev/shm/.t true"
+      ]
     }
   ],
   "benign": {
@@ -52,5 +131,11 @@
       "http://juice-shop.range.svc:3000/rest/products/search?q=apple",
       "http://juice-shop.range.svc:3000/api/Challenges"
     ]
-  }
+  },
+  "kill_chain": [
+    "execution",
+    "discovery",
+    "credential_access",
+    "command_and_control"
+  ]
 }

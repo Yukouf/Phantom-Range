@@ -180,14 +180,14 @@ def render_rule(tech: dict, p: dict) -> dict:
     label = re.sub(r"[^A-Za-z0-9 _-]", "", p.get("rule_name", ""))[:60].strip() or tech["name"][:60]
     prio = p.get("priority", "WARNING").upper()
     return {
-        "rule": f"ORCA {tech['id']} {label}",
+        "rule": f"ORCA {tech['key']} {label}",
         "desc": f"Généré par ORCA (phase 3) pour {tech['id']} {tech['name']}. {p.get('rationale', '')[:300]}",
         "condition": " and ".join(conds),
-        "output": f"ORCA {tech['id']} détecté ({what}) | proc=%proc.name cmd=%proc.cmdline "
+        "output": f"ORCA {tech['key']} détecté ({what}) | proc=%proc.name cmd=%proc.cmdline "
                   f"user=%user.name k8s_ns=%k8s.ns.name k8s_pod=%k8s.pod.name container=%container.name",
         "priority": prio if prio in {"NOTICE", "WARNING", "ERROR", "CRITICAL"} else "WARNING",
         "tags": ["orca_generated", tech["id"].split(".")[0], tech["id"], f"mitre_{tech['tactic']}"],
-        "technique": tech["id"],
+        "technique": tech["key"],
     }
 
 
@@ -300,15 +300,15 @@ def propose(tech: dict, feedback: str | None) -> dict:
 # ------------------------------------------------------------------ boucle
 def defend(tech: dict, pod: str, attempts: int = 2) -> dict:
     t_start = time.monotonic()
-    say(f"== {tech['id']} {tech['name']}")
+    say(f"== {tech['key']} {tech['name']}")
     alerts = play(pod, tech)
     if alerts:
         rules = sorted({a["rule"] for a in alerts})
         say(f"   détecté par Falco : {', '.join(rules)}")
-        return {"technique": tech["id"], "verdict": "deja_detecte", "rules": rules}
+        return {"technique": tech["key"], "verdict": "deja_detecte", "rules": rules}
 
     say("   ANGLE MORT : aucune alerte. ORCA propose une règle.")
-    applied = [r for r in applied_rules() if r["technique"] != tech["id"]]
+    applied = [r for r in applied_rules() if r["technique"] != tech["key"]]
     feedback, history = None, []
     for attempt in range(1, attempts + 1):
         step: dict = {"attempt": attempt}
@@ -349,12 +349,12 @@ def defend(tech: dict, pod: str, attempts: int = 2) -> dict:
         say(f"   VALIDÉE : {len(hits)} alerte(s) sur l'attaque, 0 faux positif. Promue.")
         rule["validated_at"] = now().isoformat(timespec="seconds")
         save_applied(applied + [rule])
-        return {"technique": tech["id"], "verdict": "promue", "rule": rule["rule"],
+        return {"technique": tech["key"], "verdict": "promue", "rule": rule["rule"],
                 "attempts": history, "seconds": round(time.monotonic() - t_start)}
 
     say("   REJETÉE après tous les essais. Falco revient aux règles validées.")
     load_into_falco(applied, pod)
-    return {"technique": tech["id"], "verdict": "rejetee", "attempts": history,
+    return {"technique": tech["key"], "verdict": "rejetee", "attempts": history,
             "seconds": round(time.monotonic() - t_start)}
 
 
@@ -364,9 +364,9 @@ def main() -> int:
     wanted = {a for a in args if not a.startswith("--")}
     if fresh and wanted:
         save_applied([r for r in applied_rules() if r["technique"] not in wanted])
-    techs = [t for t in CATALOG["techniques"] if not wanted or t["id"] in wanted]
+    techs = [t for t in CATALOG["techniques"] if not wanted or t["key"] in wanted]
     if not techs:
-        print(f"Technique inconnue. Catalogue : {[t['id'] for t in CATALOG['techniques']]}")
+        print(f"Technique inconnue. Catalogue : {[t['key'] for t in CATALOG['techniques']]}")
         return 2
     pod = victim_pod()
     say(f"Cible : {NS}/{pod} — journal : {LOG.relative_to(ROOT)}")
@@ -381,7 +381,7 @@ def main() -> int:
         results.append(res)
     say("== Bilan")
     for r in results:
-        say(f"   {r['technique']:<10} {r['verdict']:<13} {r.get('rule') or ', '.join(r.get('rules', []))}")
+        say(f"   {r['technique']:<16} {r['verdict']:<13} {r.get('rule') or ', '.join(r.get('rules', []))}")
     return 0
 
 

@@ -13,5 +13,20 @@
     ],
     "technique": "T1552.001",
     "validated_at": "2026-12-03T13:33:50+00:00"
+  },
+  {
+    "rule": "ORCA T1613 Detect T1613 - Container and Resource Discovery",
+    "desc": "Généré par ORCA (phase 3) pour T1613 Container and Resource Discovery. Detects the execution of 'cat' and 'ls' commands targeting specific files that are indicative of T1613. Normal activities such as listing files in the application directory or checking the hostname will not trigger this rule.",
+    "condition": "spawned_process and container and k8s.ns.name = \"range\" and (proc.args contains \"/proc/1/cgroup\" or proc.args contains \"/var/run/secrets/kubernetes.io/serviceaccount\") and proc.name in (cat, ls)",
+    "output": "ORCA T1613 détecté (%proc.args) | proc=%proc.name cmd=%proc.cmdline user=%user.name k8s_ns=%k8s.ns.name k8s_pod=%k8s.pod.name container=%container.name",
+    "priority": "CRITICAL",
+    "tags": [
+      "orca_generated",
+      "T1613",
+      "T1613",
+      "mitre_discovery"
+    ],
+    "technique": "T1613",
+    "validated_at": "2026-12-03T14:50:12+00:00"
   }
 ]

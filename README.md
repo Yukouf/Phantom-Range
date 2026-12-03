@@ -71,7 +71,7 @@ Dans le schéma, le vert c'est l'infra GPU, le rouge l'attaque, l'orange les act
 - [x] Génération du rapport ATT&CK (`scripts/06-scenario-shell.sh`)
 - [ ] Observabilité et dashboards Grafana
 - [x] Phase 3 : défense adaptative, volet règles Falco (`defender/purple.py`) — volet NetworkPolicy à faire
-- [ ] Phase 4 : attaque adaptative (techniques Atomic Red Team / Stratus Red Team enchaînées selon les détections)
+- [x] Phase 4 : attaque adaptative (`red/campaign.py` : kill chain, variantes du catalogue choisies par ORCA-red selon les détections, angles morts confiés au défenseur)
 - [ ] Phase 5 : mémoire des rapports et réentraînement LoRA nocturne chargé à chaud dans vLLM
 
 Le détail de la boucle adaptative est dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
