@@ -1,0 +1,111 @@
+# Gateway ORCA : reçoit les alertes Falco, enquête dans le namespace range, écrit les rapports.
+# Le code vient de la ConfigMap orca-gateway-code (créée par scripts/05-deploy-gateway.sh).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: orca-gateway
+  namespace: orca
+---
+# Lecture seule, et uniquement dans le range : l'enquêteur ne peut rien modifier.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: orca-investigator
+  namespace: range
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: orca-investigator
+  namespace: range
+subjects:
+  - kind: ServiceAccount
+    name: orca-gateway
+    namespace: orca
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: orca-investigator
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: orca-reports
+  namespace: orca
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orca-gateway
+  namespace: orca
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: orca-gateway
+  template:
+    metadata:
+      labels:
+        app: orca-gateway
+    spec:
+      serviceAccountName: orca-gateway
+      enableServiceLinks: false
+      containers:
+        - name: gateway
+          image: python:3.12-slim
+          command: ["sh", "-c"]
+          args:
+            - >-
+              pip install --no-cache-dir --quiet --root-user-action=ignore
+              fastapi==0.115.6 uvicorn==0.34.0 httpx==0.28.1 kubernetes==31.0.0
+              && exec uvicorn app:app --app-dir /app --host 0.0.0.0 --port 8080
+          env:
+            - name: WATCH_NAMESPACES
+              value: range
+            - name: INCIDENT_WINDOW_SECONDS
+              value: "20"
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 60
+          volumeMounts:
+            - name: code
+              mountPath: /app
+            - name: reports
+              mountPath: /reports
+      volumes:
+        - name: code
+          configMap:
+            name: orca-gateway-code
+        - name: reports
+          persistentVolumeClaim:
+            claimName: orca-reports
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orca-gateway
+  namespace: orca
+spec:
+  selector:
+    app: orca-gateway
+  ports:
+    - port: 8080
+      targetPort: 8080

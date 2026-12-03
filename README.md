@@ -70,8 +70,8 @@ Dans le schéma, le vert c'est l'infra GPU, le rouge l'attaque, l'orange les act
 - [x] vLLM qui sert un modèle sur la carte
 - [x] Cyber-range isolé (NetworkPolicy deny-all egress)
 - [ ] Falco et audit Kubernetes (Falco modern eBPF fait ✅, audit k8s à faire)
-- [ ] Gateway ORCA et outils MCP
-- [ ] Génération du rapport ATT&CK
+- [x] Gateway ORCA (alerte Falco → contexte k8s → vLLM) — outils MCP à faire
+- [x] Génération du rapport ATT&CK (`scripts/06-scenario-shell.sh`)
 - [ ] Observabilité et dashboards Grafana
 - [ ] Phase 3 : défense adaptative (règle Falco ou NetworkPolicy proposée par ORCA, validée par rejeu)
 - [ ] Phase 4 : attaque adaptative (techniques Atomic Red Team / Stratus Red Team enchaînées selon les détections)

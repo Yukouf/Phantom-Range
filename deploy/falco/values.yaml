@@ -9,5 +9,10 @@ collectors:
     enabled: true
 falco:
   json_output: true
+  json_include_tags_property: true
   priority: notice
+  # Phase 2 : chaque alerte est envoyée à la Gateway ORCA.
+  http_output:
+    enabled: true
+    url: http://orca-gateway.orca.svc:8080/alert
 tty: true

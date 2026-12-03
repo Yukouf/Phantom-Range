@@ -1,0 +1,22 @@
+# Cible du scénario de la phase 2 : un conteneur "legacy" avec un shell.
+# Juice Shop est distroless (pas de sh), donc on ne peut pas y ouvrir de shell.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-legacy
+  namespace: range
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web-legacy
+  template:
+    metadata:
+      labels:
+        app: web-legacy
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: web
+          image: busybox:1.37
+          command: ["sh", "-c", "echo 'web-legacy up'; while true; do sleep 3600; done"]
