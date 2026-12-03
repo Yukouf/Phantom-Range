@@ -74,6 +74,13 @@ Si l'un des deux échoue, la règle est rejetée et le rapport garde la trace de
 - un test échoue si une commande d'attaque ou de trafic normal n'a pas réellement tourné ;
 - journaux de chaque run dans `runs/`, y compris les runs ratés.
 
+**Audit de l'API Kubernetes (Falco k8saudit)** :
+
+- un 2e Falco (`deploy/falco/values-k8saudit.yaml`) reçoit l'audit de l'API k3s par webhook (`deploy/k8s-audit/`, NodePort 30007) ;
+- la politique d'audit ne garde que `pods/exec`, `attach`, secrets et configmaps (métadonnées, jamais le contenu), RBAC et créations de pods ;
+- résultat : `T1059.004-notty` (un `sh -c` sans terminal), invisible côté syscalls, apparaît côté API : « Attach/Exec Pod », avec le compte et la commande ;
+- **honnêteté de la mesure** : le banc de test passe lui aussi par `kubectl exec`, donc chaque technique déclenche cette alerte. Elle est affichée dans une colonne « API » séparée et **ne compte pas** comme détection de la technique. Distinguer l'attaquant de l'admin demande une identité différente (jeton de compte de service volé), pas encore modélisé : dans le lab tout passe par `system:admin`.
+
 Limites connues : le trafic normal de référence est encore petit (5 commandes, 3 requêtes HTTP) ; le volet NetworkPolicy n'est pas fait.
 
 ## 3. L'IA apprend de ses rapports

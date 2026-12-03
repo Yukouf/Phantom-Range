@@ -45,7 +45,7 @@ sequenceDiagram
 | # | Bloc | Composants | Rôle |
 |---|------|------------|------|
 | 1 | Cyber-range | Scénarios, cible `web-legacy`, OWASP Juice Shop (pod privilégié : prévu) | Cibles vulnérables, egress bloqué |
-| 2 | Détection | Falco modern eBPF + règles ORCA validées (audit Kubernetes : prévu) | Repère les syscalls anormaux |
+| 2 | Détection | Falco modern eBPF + règles ORCA validées, Falco k8saudit (audit de l'API) | Repère les syscalls anormaux et les `kubectl exec` |
 | 3 | Agent ORCA | Gateway, défenseur `purple.py` (outils MCP : prévus) | Reçoit l'alerte, enquête, rédige le rapport, comble les angles morts |
 | 4 | Inférence | vLLM, modèles Hugging Face | LLM local d'analyse sécurité |
 | 5 | Socle GPU | k3s, RTX 5070 12 Go | Cluster léger et allocation GPU |
@@ -66,7 +66,7 @@ Dans le schéma, le vert c'est l'infra GPU, le rouge l'attaque, l'orange les act
 - [x] Socle k3s avec le GPU exposé au cluster
 - [x] vLLM qui sert un modèle sur la carte
 - [x] Cyber-range isolé (NetworkPolicy deny-all egress)
-- [ ] Falco et audit Kubernetes (Falco modern eBPF fait ✅, audit k8s à faire)
+- [x] Falco et audit Kubernetes (modern eBPF + k8saudit, `scripts/08-enable-k8s-audit.sh`)
 - [x] Gateway ORCA (alerte Falco → contexte k8s → vLLM) — outils MCP à faire
 - [x] Génération du rapport ATT&CK (`scripts/06-scenario-shell.sh`)
 - [ ] Observabilité et dashboards Grafana

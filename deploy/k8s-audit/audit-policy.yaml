@@ -1,0 +1,20 @@
+# Politique d'audit de l'API k3s : on ne garde que ce qui sert à la détection.
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages: [RequestReceived]
+rules:
+  # kubectl exec / attach / port-forward : la commande est dans l'URI de la requête
+  - level: Request
+    resources: [{group: "", resources: ["pods/exec", "pods/attach", "pods/portforward"]}]
+  # secrets et configmaps : métadonnées seulement (jamais le contenu des secrets)
+  - level: Metadata
+    resources: [{group: "", resources: ["secrets", "configmaps", "serviceaccounts/token"]}]
+  # RBAC et création de pods : la requête complète
+  - level: Request
+    verbs: [create, update, patch, delete]
+    resources:
+      - {group: "rbac.authorization.k8s.io"}
+      - {group: "", resources: ["pods", "services"]}
+      - {group: "apps"}
+  # le reste (lectures, bavardage des contrôleurs) : rien
+  - level: None

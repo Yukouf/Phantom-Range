@@ -90,16 +90,20 @@ def campaign(pod: str, rnd: int) -> list[dict]:
             fallback = why.startswith("repli")
             remaining = [t for t in remaining if t["key"] != tech["key"]]
             started = lab.now().isoformat(timespec="seconds")
-            alerts = lab.play(pod, tech)
+            alerts, api = lab.play_with_api(pod, tech)
             rules = sorted({a["rule"] for a in alerts})
+            api_rules = sorted({a["rule"] for a in api})
+            api_users = sorted({a["output_fields"].get("ka.user.name", "?") for a in api})
             step = {"round": rnd, "key": tech["key"], "mitre": tech["id"], "tactic": tactic,
-                    "detected": bool(alerts), "rules": rules, "planner": why, "fallback": fallback, "at": started}
+                    "detected": bool(alerts), "rules": rules,
+                    "api_rules": api_rules, "api_users": api_users, "planner": why, "fallback": fallback, "at": started}
             history.append(step)
             log({"event": "step", **step})
             if alerts:
                 lab.say(f"   {tech['key']:<16} DÉTECTÉ ({', '.join(rules)}) — choix : {why[:90]}")
                 continue
-            lab.say(f"   {tech['key']:<16} ÉVASION, aucune alerte — choix : {why[:90]}")
+            seen = f" (vue par l'API : {', '.join(api_rules)})" if api_rules else ""
+            lab.say(f"   {tech['key']:<16} ÉVASION syscall{seen} — choix : {why[:90]}")
             break
         else:
             lab.say("   tactique couverte : toutes les variantes ont été détectées")
@@ -107,14 +111,20 @@ def campaign(pod: str, rnd: int) -> list[dict]:
 
 
 def table(h: list[dict]) -> list[str]:
-    rows = ["| Tactique | Variante | MITRE | Résultat | Règle(s) Falco |", "|---|---|---|---|---|"]
+    rows = ["| Tactique | Variante | MITRE | Résultat (syscalls) | Règle(s) Falco | API (audit k8s) |",
+            "|---|---|---|---|---|---|"]
     rows += [f"| {s['tactic']} | `{s['key']}` | {s['mitre']} | {'détecté' if s['detected'] else '**évasion**'} "
-             f"| {', '.join(s['rules']) or '—'} |" for s in h]
+             f"| {', '.join(s['rules']) or '—'} "
+             f"| {', '.join(s.get('api_rules', [])) or '—'}{' par ' + ', '.join(s['api_users']) if s.get('api_users') else ''} |"
+             for s in h]
     return rows
 
 
 def write_report(rounds: list[dict]) -> None:
-    lines = [f"# Campagne red team {RUN_ID}", "", f"- Tactiques : {', '.join(CAT['kill_chain'])}"]
+    lines = [f"# Campagne red team {RUN_ID}", "", f"- Tactiques : {', '.join(CAT['kill_chain'])}",
+             "- « Résultat » = Falco syscalls (dans le conteneur). « API » = Falco k8saudit : il voit",
+             "  chaque kubectl exec, y compris celui du banc de test, donc il ne compte pas comme détection",
+             "  de la technique ; il montre qui est entré et par où (MITRE T1609)."]
     for r in rounds:
         steps = r["steps"]
         llm = [s for s in steps if not s["planner"].startswith("seule candidate")]

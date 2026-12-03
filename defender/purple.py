@@ -126,6 +126,7 @@ def falco_alerts(since: dt.datetime, pod: str | None = None) -> list[dict]:
 
 
 CANARY_RULE = "ORCA canary"
+AUDIT_DEPLOY = "deploy/falco-audit"  # Falco k8saudit (deploy/falco/values-k8saudit.yaml)
 CANARY_ARG = "orca-canary-ping"
 
 
@@ -167,12 +168,42 @@ def mark(pod: str, timeout: int = 60) -> dt.datetime:
     raise RuntimeError(f"sonde {tag} jamais vue par Falco : capteur aveugle, on arrête")
 
 
-def play(pod: str, tech: dict, settle: int = 8) -> list[dict]:
+def audit_alerts(since_wall: dt.datetime, pod: str) -> list[dict]:
+    """Alertes du Falco k8saudit (audit de l'API Kubernetes) visant ce pod.
+    Couche séparée : le banc de test lui-même passe par kubectl exec, donc ces
+    alertes ne comptent PAS comme détection de la technique (sinon tout serait
+    « détecté »). Elles disent ce que l'API a vu : qui a fait l'exec, et quoi.
+    L'heure vient de l'API (horloge murale), d'où since_wall."""
+    raw = kubectl("-n", FALCO_NS, "logs", AUDIT_DEPLOY, "-c", "falco",
+                  f"--since-time={(since_wall - dt.timedelta(seconds=15)).strftime('%Y-%m-%dT%H:%M:%SZ')}",
+                  check=False)
+    out = []
+    for line in raw.splitlines():
+        if not line.startswith("{"):
+            continue
+        try:
+            a = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        f = a.get("output_fields", {})
+        at = alert_time(a)
+        if f.get("ka.target.name") == pod and at and at >= since_wall:
+            out.append(a)
+    return out
+
+
+def play_with_api(pod: str, tech: dict, settle: int = 8) -> tuple[list[dict], list[dict]]:
+    """Joue la technique ; renvoie (alertes syscall, alertes audit API)."""
     t0 = mark(pod)
+    w0 = now()  # après la sonde : son propre exec n'est pas compté côté API
     for c in tech["commands"]:
         run_in_victim(pod, c, tty=tech.get("tty", False))
     time.sleep(settle)
-    return falco_alerts(t0, pod)
+    return falco_alerts(t0, pod), audit_alerts(w0, pod)
+
+
+def play(pod: str, tech: dict, settle: int = 8) -> list[dict]:
+    return play_with_api(pod, tech, settle)[0]
 
 
 def play_benign(pod: str, settle: int = 8) -> list[dict]:

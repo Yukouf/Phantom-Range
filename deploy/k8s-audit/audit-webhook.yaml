@@ -1,0 +1,12 @@
+# L'API k3s envoie ses événements d'audit au Falco k8saudit (NodePort 30007).
+apiVersion: v1
+kind: Config
+clusters:
+  - name: falco
+    cluster: {server: "http://127.0.0.1:30007/k8s-audit"}
+contexts:
+  - name: default
+    context: {cluster: falco, user: ""}
+current-context: default
+preferences: {}
+users: []

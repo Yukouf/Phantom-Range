@@ -1,0 +1,39 @@
+# Deuxième Falco : lit les logs d'audit de l'API Kubernetes (plugin k8saudit).
+# Le Falco « syscalls » voit ce qui tourne DANS le conteneur ; celui-ci voit
+# QUI a demandé quoi à l'API (kubectl exec, lecture de secrets, RBAC…).
+# Base : values-k8saudit.yaml du chart falco 9.2.2.
+driver: {enabled: false}
+collectors: {enabled: false}
+controller:
+  kind: deployment
+  deployment: {replicas: 1}
+falcoctl:
+  artifact:
+    install: {enabled: true}
+    follow: {enabled: true}
+  config:
+    artifact:
+      install: {refs: ["k8saudit-rules:0.16", "k8saudit:0.16"]}
+      follow: {refs: ["k8saudit-rules:0.16"]}
+services:
+  - name: k8saudit-webhook
+    type: NodePort
+    ports:
+      - {port: 9765, nodePort: 30007, protocol: TCP}
+falco:
+  json_output: true
+  json_include_tags_property: true
+  priority: notice
+  rule_matching: all
+  rules_files:
+    - /etc/falco/k8s_audit_rules.yaml
+    - /etc/falco/rules.d
+  plugins:
+    - name: k8saudit
+      library_path: libk8saudit.so
+      init_config: ""
+      open_params: "http://:9765/k8s-audit"
+    - name: json
+      library_path: libjson.so
+      init_config: ""
+  load_plugins: [k8saudit, json]
