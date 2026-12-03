@@ -13,6 +13,8 @@ kubectl -n orca rollout restart deploy/orca-gateway
 kubectl -n orca rollout status deploy/orca-gateway --timeout=300s
 kubectl -n range rollout status deploy/web-legacy --timeout=120s
 
-helm upgrade falco falcosecurity/falco -n falco -f deploy/falco/values.yaml
+helm repo add falcosecurity https://falcosecurity.github.io/charts >/dev/null 2>&1 || true
+helm repo update >/dev/null
+helm upgrade --install falco falcosecurity/falco --version 9.2.2 -n falco --create-namespace -f deploy/falco/values.yaml
 kubectl -n falco rollout status ds/falco --timeout=300s
 echo "Gateway ORCA prête, Falco branché dessus."

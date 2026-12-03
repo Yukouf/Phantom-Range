@@ -40,18 +40,14 @@ spec:
       containers:
         - name: vllm
           image: vllm/vllm-openai:v0.11.0
-          # L'adaptateur LoRA promu (phase 5) est rechargé à chaque démarrage s'il existe,
-          # sous le nom orca-lora. La Gateway le préfère à orca-base quand il est servi.
-          command: ["sh", "-c"]
           args:
-            - >-
-              LORA="";
-              if [ -f /cache/orca-lora/current/adapter_config.json ]; then
-              LORA="--lora-modules orca-lora=/cache/orca-lora/current"; fi;
-              exec vllm serve --model=Qwen/Qwen2.5-7B-Instruct-AWQ
-              --served-model-name=orca-base --quantization=awq_marlin
-              --max-model-len=8192 --gpu-memory-utilization=0.85
-              --enable-lora --max-lora-rank=16 --max-loras=2 $LORA
+            - --model=Qwen/Qwen2.5-7B-Instruct-AWQ
+            - --served-model-name=orca-base
+            - --quantization=awq_marlin
+            - --max-model-len=8192
+            - --gpu-memory-utilization=0.85
+            - --enable-lora
+            - --max-lora-rank=16
           env:
             - name: HF_HOME
               value: /cache

@@ -1,82 +1,142 @@
-<div align="center">
+# 🐋 Phantom Range: an AI that attacks, an AI that defends, on one GPU
 
-# Phantom Range
+<p align="center">
+  <strong>English</strong> &bull;
+  <a href="README_fr.md">Français</a>
+</p>
 
-**ORCA, un lab purple team autonome qui tourne sur un seul GPU.**
+> **A purple-team lab where an AI red team attacks a Kubernetes cluster, an AI blue team writes the missing detection rules, tests them, and the red team has to adapt. Everything runs locally on a single 12 GB graphics card, with no cloud API.**
 
-On lance une attaque dans un cyber-range isolé, Falco la voit passer, et un agent branché sur un LLM local enquête puis rédige le rapport ATT&CK. Le tout sans appeler d'API externe.
+![k3s](https://img.shields.io/badge/k3s-Kubernetes-FFC61C?logo=k3s&logoColor=black)
+![vLLM](https://img.shields.io/badge/vLLM-Qwen2.5--7B-30A2FF)
+![Falco](https://img.shields.io/badge/Falco-eBPF%20%2B%20k8s%20audit-00AEC7?logo=falco&logoColor=white)
+![MITRE](https://img.shields.io/badge/MITRE-ATT%26CK-C8102E)
+![GPU](https://img.shields.io/badge/GPU-RTX%205070%2012%20GB-76B900?logo=nvidia&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-![k3s](https://img.shields.io/badge/k3s-cluster%20léger-FFC61C?logo=k3s&logoColor=black)
-![vLLM](https://img.shields.io/badge/vLLM-inférence%20locale-30A2FF)
-![Falco](https://img.shields.io/badge/Falco-détection-00AEC7?logo=falco&logoColor=white)
-![NVIDIA](https://img.shields.io/badge/GPU-RTX%2012%20Go-76B900?logo=nvidia&logoColor=white)
-![Status](https://img.shields.io/badge/statut-en%20construction-lightgrey)
+---
 
-</div>
+## 🧒 In 30 seconds
 
-![Architecture ORCA](docs/img/orca-architecture.png)
+Imagine a building with security cameras.
 
-## L'idée
+1. A **burglar AI** tries to get in using real-world techniques.
+2. The **cameras** (Falco) record what they see.
+3. When the burglar gets through unseen, a **guard AI** proposes a new camera, then **tests** it: it must catch the burglar **and** must not ring for normal staff.
+4. The burglar tries again and has to find another way.
 
-Monter un SOC pour s'entraîner coûte cher et finit souvent par dépendre d'un LLM hébergé chez quelqu'un d'autre. Ici tout tient sur une machine avec une carte NVIDIA de 12 Go (RTX 5070). Le red team attaque, le blue team détecte, et l'agent ORCA fait le boulot d'un analyste de niveau 1 : il récupère le contexte, interroge le modèle et sort un rapport avec la remédiation.
+That loop is the project. Here the "building" is a Kubernetes cluster and the "techniques" come from [MITRE ATT&CK](https://attack.mitre.org/).
 
-Le range est fermé en sortie (deny-all egress). Les scénarios d'attaque ne peuvent rien toucher en dehors du cluster.
+## ✅ What works vs ❌ what does not (yet)
 
-## Comment ça s'enchaîne
+**✅ Done and tested**
+- Local GPU stack: k3s + NVIDIA + **vLLM** serving Qwen2.5-7B on an RTX 5070 (12 GB), under WSL2.
+- Isolated cyber-range: vulnerable targets (OWASP Juice Shop, a "legacy" container with **fake** secrets), **no outbound network**.
+- Detection: **Falco** (eBPF, inside containers) + a second **Falco on the Kubernetes API audit log** (who did what).
+- **AI red team** (`red/campaign.py`): walks a kill chain (execution → discovery → credential access → C2), picks a variant from a closed catalog of Atomic Red Team techniques, and switches variant when detected.
+- **AI blue team**, rules (`defender/purple.py`): proposes a Falco rule for each blind spot, validated by replay before going live.
+- **AI blue team**, network (`defender/network.py`): proposes a Kubernetes NetworkPolicy, validated the same way.
+- **Incident reports**: each alert becomes an ATT&CK report written by the local model, which remembers similar past incidents.
+- **MCP server**: 6 read-only investigation tools any AI agent can call.
+- **Grafana dashboard**: reports, alerts per rule, model speed (time to first token, tokens/s).
+
+**❌ Not done**
+- **LoRA fine-tuning**: the pipeline is written (`training/`, `scripts/10-nightly-lora.sh`) but has **never been run**.
+- Loki (logs), OpenTelemetry (traces), DCGM (GPU metrics).
+
+## 🔁 How it works
 
 ```mermaid
-sequenceDiagram
-    participant S as Scénario
-    participant C as Cible (pod / Juice Shop)
-    participant F as Falco
-    participant G as Gateway ORCA
-    participant V as vLLM
-    S->>C: attaque
-    C-->>F: syscalls
-    F->>G: alerte
-    G->>C: contexte du pod (API k8s, lecture seule)
-    G->>V: prompt
-    V-->>G: réponse
-    G->>G: rapport ATT&CK + remédiation
+flowchart LR
+    R["🔴 AI red team<br/>(picks a technique)"] -->|attack| T["🎯 Targets<br/>isolated range"]
+    T -->|syscalls| F1["👁️ Falco<br/>inside containers"]
+    R -->|kubectl exec<br/>stolen token| F2["📒 Falco<br/>Kubernetes API audit"]
+    F1 -->|detected?| R
+    F1 -->|blind spot| B["🔵 AI blue team<br/>(proposes a rule)"]
+    B --> V{"✔️ Replay test<br/>catches attack?<br/>silent on normal?"}
+    V -->|yes| P["Rule goes live"]
+    V -->|no| X["Rejected"]
+    P --> R
+    F1 -->|alert| G["🧠 ORCA gateway<br/>ATT&CK report"]
+    G <--> L["vLLM<br/>local model"]
 ```
 
-## Les cinq blocs
+**Safety by design:** the AI never writes code that runs. It fills in a strict JSON form (which file, which process, which namespace) and the code builds the rule. The red team can only pick from a fixed list of commands.
 
-| # | Bloc | Composants | Rôle |
-|---|------|------------|------|
-| 1 | Cyber-range | Scénarios, cible `web-legacy`, OWASP Juice Shop (pod privilégié : prévu) | Cibles vulnérables, egress bloqué |
-| 2 | Détection | Falco modern eBPF + règles ORCA validées, Falco k8saudit (audit de l'API) | Repère les syscalls anormaux et les `kubectl exec` |
-| 3 | Agent ORCA | Gateway (mémoire des rapports), serveur MCP, défenseurs `purple.py` et `network.py` | Reçoit l'alerte, enquête, rédige le rapport, comble les angles morts |
-| 4 | Inférence | vLLM, Qwen2.5-7B AWQ + adaptateur LoRA promu | LLM local d'analyse sécurité |
-| 5 | Socle GPU | k3s, RTX 5070 12 Go | Cluster léger et allocation GPU |
+## 📊 Results (real runs, in [`runs/`](runs/))
 
-**Observabilité :** Prometheus scrape vLLM, les deux Falco et la Gateway ; Grafana affiche le tableau de bord « Phantom Range — ORCA » (rapports, délai alerte → rapport, alertes par règle, TTFT et tokens/s de vLLM, cache KV, pertes d'événements de Falco). `scripts/09-deploy-observability.sh`. Pas encore en place : Loki (logs), OpenTelemetry (traces), DCGM (VRAM, conso GPU).
+| What | Result |
+|---|---|
+| Blind spots closed by the AI blue team | Falco rules for T1552.001, T1082, T1613 (3 variants), each with **0 false positives** on the normal-activity replay |
+| Red team adapting | After a variant got detected, it switched to another one that evaded, until that was covered too |
+| Attack invisible inside the container (`sh -c` without a terminal) | Seen by the **API audit**: 11/11 attacker execs flagged, **0** for the admin |
+| Network blind spot (compromised CI pod → Juice Shop admin API) | NetworkPolicy proposed, validated: attack blocked, legitimate client still works |
 
-Dans le schéma, le vert c'est l'infra GPU, le rouge l'attaque, l'orange les actions de l'agent et le pointillé la télémétrie.
+Failed runs are kept on purpose, as evidence.
 
-## Prérequis visés
+## 🪤 Pitfalls found (and fixed)
 
-- une carte NVIDIA avec 12 Go de VRAM
-- un hôte Linux avec les drivers NVIDIA et le device plugin (ou le GPU Operator)
-- k3s
-- un accès à Hugging Face pour tirer les poids du modèle la première fois
+1. **Clock drift under WSL:** Falco timestamps drifted by about 9 s, so an alert was credited to the wrong attack. Fixed by timing each step on Falco's own clock.
+2. **A rule that was "too good":** a rule passed both tests but fired on almost everything, because my normal-activity sample was too simple. Fixed by adding realistic admin commands and rejecting generic keywords.
+3. **"Everything is detected":** the API audit sees every `kubectl exec`, including the test harness itself. Counting it would have been cheating, so it is shown in a separate column, and the attacker uses a distinct stolen identity.
+4. **Sensor not ready:** right after a restart Falco is "Running" but still blind. Every test first waits for a canary alert.
 
-## Avancement
+## 🧰 Stack
 
-- [x] Socle k3s avec le GPU exposé au cluster
-- [x] vLLM qui sert un modèle sur la carte
-- [x] Cyber-range isolé (NetworkPolicy deny-all egress)
-- [x] Falco et audit Kubernetes (modern eBPF + k8saudit, `scripts/08-enable-k8s-audit.sh`)
-- [x] Gateway ORCA (alerte Falco → contexte k8s → vLLM) + serveur MCP d'enquête en lecture seule (`gateway/mcp_server.py`)
-- [x] Génération du rapport ATT&CK (`scripts/06-scenario-shell.sh`)
-- [x] Observabilité : Prometheus + Grafana (`scripts/09-deploy-observability.sh`)
-- [x] Phase 3 : défense adaptative, règles Falco (`defender/purple.py`) et NetworkPolicy (`defender/network.py`)
-- [x] Phase 4 : attaque adaptative (`red/campaign.py` : kill chain, variantes du catalogue choisies par ORCA-red selon les détections, angles morts confiés au défenseur)
-- [x] Phase 5 : mémoire des rapports (Gateway, testée)
-- [ ] Phase 5 : réentraînement LoRA évalué avant promotion — pipeline écrit (`training/`, `scripts/10-nightly-lora.sh`), **pas encore lancé**
+k3s · NVIDIA Container Toolkit · vLLM (Qwen2.5-7B-Instruct AWQ) · Falco 0.45 (modern eBPF + k8saudit) · Python · FastAPI · MCP · Prometheus · Grafana · OWASP Juice Shop · Atomic Red Team · MITRE ATT&CK
 
-Le détail de la boucle adaptative est dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Le pitch en 2 minutes : [docs/PITCH.md](docs/PITCH.md).
+## ⚡ Quick start
 
-## Avertissement
+Requirements: NVIDIA GPU with 12 GB, Windows 11 + WSL2 (or Linux), about 40 GB of disk.
 
-Ce dépôt déploie exprès des applications vulnérables. À lancer sur une machine de lab, jamais sur un réseau de prod ni exposé sur Internet.
+```bash
+# Windows only: install WSL2 + Ubuntu 24.04
+powershell -File scripts/windows/01-install-wsl.ps1
+
+bash scripts/02-check-falco-wsl.sh          # Falco eBPF works on this kernel?
+bash scripts/03-install-k3s-gpu.sh          # k3s + GPU
+kubectl apply -f deploy/vllm/vllm.yaml -f deploy/range/juice-shop.yaml
+bash scripts/04-verify-socle.sh             # GPU, isolation, detection: all green?
+bash scripts/05-deploy-gateway.sh           # ORCA gateway + MCP
+bash scripts/07-setup-phase3.sh             # targets, normal client, ORCA rules
+sudo bash scripts/08-enable-k8s-audit.sh    # Kubernetes API audit
+bash scripts/09-deploy-observability.sh     # Prometheus + Grafana
+
+python3 red/campaign.py --defend            # attack, defend, attack again
+python3 defender/network.py                 # network side
+```
+
+## 📁 Layout
+
+| Folder | Contents |
+|---|---|
+| `red/` | AI red team (campaign over the kill chain) |
+| `defender/` | AI blue team: Falco rules, NetworkPolicies |
+| `gateway/` | ORCA: alert → context → local model → report; MCP server |
+| `catalog/` | Attack techniques and normal activity used for testing |
+| `deploy/` | Kubernetes manifests (GPU, vLLM, range, Falco, audit, Grafana) |
+| `training/` | LoRA pipeline (written, not run yet) |
+| `runs/` | Raw results of every run, including failures |
+| `docs/` | [Architecture in detail](docs/ARCHITECTURE.md) (French) |
+
+## ❓ FAQ
+
+**Is it dangerous?** The targets have no outbound network, the secrets are fake, and the attacks are well-known test commands (Atomic Red Team). Run it on a lab machine, never on a production network.
+
+**Why a local model instead of ChatGPT?** Logs and alerts contain sensitive data (accounts, hosts, commands) that should not leave the machine. A local model is also free per call and can be specialised. The trade-off: everything must fit in 12 GB.
+
+**Why two Falco instances?** One watches what happens *inside* containers (files, processes). The other watches *who* talks to the Kubernetes API. One attack was invisible to the first but caught by the second.
+
+**How do you know an AI-written rule is good?** Two replays: the attack must trigger it, and normal activity must not. If either fails, the rule is rejected.
+
+**Is the AI any good?** The 7B model reasons modestly. Sometimes its JSON is invalid (fallback logged) or it repeats a failed proposal (detected and rejected). The framework is built so a weak model cannot do damage: closed choices, replay tests, everything logged.
+
+**Did you use AI to build it?** Yes, as a coding assistant. The design, the testing method and the checks are mine: I had an independent agent audit the code for cheating, and the bugs above were found by checking results, not by trusting them.
+
+## ⚠️ Warning
+
+This repository deliberately deploys vulnerable applications. Lab use only.
+
+## 📄 License
+
+MIT. See [LICENSE](LICENSE).

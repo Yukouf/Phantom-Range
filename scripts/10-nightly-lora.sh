@@ -17,7 +17,7 @@ RUN="runs/phase5-$V"
 say() { echo "[$(date +%H:%M:%S)] $*"; }
 
 kubectl -n orca create configmap orca-training-code --from-file=training/ --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-kubectl apply -f deploy/vllm/vllm.yaml >/dev/null   # démarrage qui recharge l'adaptateur promu
+kubectl apply -f deploy/training/vllm-lora.yaml >/dev/null   # vLLM qui recharge l'adaptateur promu au démarrage
 
 say "Arrêt de vLLM pour libérer le GPU"
 kubectl -n orca scale deploy/vllm --replicas=0

@@ -10,8 +10,8 @@ helm repo add grafana https://grafana.github.io/helm-charts >/dev/null
 helm repo update >/dev/null
 
 # Falco expose ses métriques (metrics.enabled dans les deux fichiers de valeurs)
-helm upgrade falco falcosecurity/falco --version 9.2.2 -n falco -f deploy/falco/values.yaml >/dev/null
-helm upgrade falco-audit falcosecurity/falco --version 9.2.2 -n falco -f deploy/falco/values-k8saudit.yaml >/dev/null
+helm upgrade --install falco falcosecurity/falco --version 9.2.2 -n falco -f deploy/falco/values.yaml >/dev/null
+helm upgrade --install falco-audit falcosecurity/falco --version 9.2.2 -n falco -f deploy/falco/values-k8saudit.yaml >/dev/null
 
 kubectl create namespace observability --dry-run=client -o yaml | kubectl apply -f -
 python3 deploy/observability/make_dashboard.py >/dev/null
