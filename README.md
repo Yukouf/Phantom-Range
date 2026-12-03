@@ -66,10 +66,10 @@ Dans le schéma, le vert c'est l'infra GPU, le rouge l'attaque, l'orange les act
 
 ## Avancement
 
-- [ ] Socle k3s avec le GPU exposé au cluster
-- [ ] vLLM qui sert un modèle sur la carte
-- [ ] Cyber-range isolé (NetworkPolicy deny-all egress)
-- [ ] Falco et audit Kubernetes
+- [x] Socle k3s avec le GPU exposé au cluster
+- [x] vLLM qui sert un modèle sur la carte
+- [x] Cyber-range isolé (NetworkPolicy deny-all egress)
+- [ ] Falco et audit Kubernetes (Falco modern eBPF fait ✅, audit k8s à faire)
 - [ ] Gateway ORCA et outils MCP
 - [ ] Génération du rapport ATT&CK
 - [ ] Observabilité et dashboards Grafana

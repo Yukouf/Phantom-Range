@@ -6,6 +6,8 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 echo "== GPU visible depuis WSL ?"
+# Sous WSL, nvidia-smi est dans /usr/lib/wsl/lib, que sudo retire du PATH.
+export PATH="$PATH:/usr/lib/wsl/lib"
 nvidia-smi --query-gpu=name,memory.total --format=csv
 
 echo "== NVIDIA Container Toolkit"

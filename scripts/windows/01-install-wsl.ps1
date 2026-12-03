@@ -18,4 +18,9 @@ if (-not (Test-Path $path)) {
 }
 
 wsl --install -d Ubuntu-24.04 --no-launch
+# $ErrorActionPreference ne s'applique pas aux .exe : on verifie le code retour a la main.
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "ECHEC de wsl --install (code $LASTEXITCODE). Voir docs/JOURNAL.md ou installer le MSI WSL a la main."
+    exit $LASTEXITCODE
+}
 Write-Host "Si Windows le demande, redemarre, puis lance 'wsl -d Ubuntu-24.04' pour creer ton utilisateur Linux."

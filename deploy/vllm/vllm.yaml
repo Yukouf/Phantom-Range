@@ -35,6 +35,8 @@ spec:
         app: vllm
     spec:
       runtimeClassName: nvidia
+      # Sinon Kubernetes injecte VLLM_PORT=tcp://... (Service "vllm"), que vLLM lit comme sa propre variable.
+      enableServiceLinks: false
       containers:
         - name: vllm
           image: vllm/vllm-openai:v0.11.0
