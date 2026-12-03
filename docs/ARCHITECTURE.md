@@ -65,6 +65,17 @@ La correction n'est appliquée qu'après un **rejeu de validation** :
 
 Si l'un des deux échoue, la règle est rejetée et le rapport garde la trace de l'essai. Les règles validées sont versionnées dans le dépôt.
 
+**Implémenté (volet Falco, `defender/purple.py`)** :
+
+- le modèle remplit un **gabarit JSON imposé** (sortie structurée vLLM) : type, chemins ou processus, mots-clés. Le script construit la condition Falco. Le LLM choisit *quoi* surveiller, pas la syntaxe ;
+- validation statique `falco -V`, puis chargement via la ConfigMap `orca-rules` montée sur `/etc/falco/rules.d` ;
+- **sonde de disponibilité** : après chaque redémarrage, Falco doit remonter une sonde inoffensive avant tout test (sinon un capteur encore aveugle crée de faux angles morts) ;
+- `rule_matching: all` : sinon une règle ORCA qui recouvre une règle standard ne peut jamais alerter ;
+- un test échoue si une commande d'attaque ou de trafic normal n'a pas réellement tourné ;
+- journaux de chaque run dans `runs/`, y compris les runs ratés.
+
+Limites connues : le trafic normal de référence est encore petit (5 commandes, 3 requêtes HTTP) ; le volet NetworkPolicy n'est pas fait.
+
 ## 3. L'IA apprend de ses rapports
 
 Deux mécanismes, à deux vitesses :

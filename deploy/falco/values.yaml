@@ -11,8 +11,23 @@ falco:
   json_output: true
   json_include_tags_property: true
   priority: notice
+  # Par défaut ("first"), Falco s'arrête à la première règle qui correspond : une règle ORCA
+  # qui recouvre une règle standard ne pourrait jamais alerter, et le rejeu la rejetterait à tort.
+  rule_matching: all
   # Phase 2 : chaque alerte est envoyée à la Gateway ORCA.
   http_output:
     enabled: true
     url: http://orca-gateway.orca.svc:8080/alert
 tty: true
+# Phase 3 : règles générées par ORCA (ConfigMap orca-rules, écrite par defender/purple.py).
+# /etc/falco/rules.d fait déjà partie de rules_files.
+mounts:
+  volumes:
+    - name: orca-rules
+      configMap:
+        name: orca-rules
+        optional: true
+  volumeMounts:
+    - name: orca-rules
+      mountPath: /etc/falco/rules.d
+      readOnly: true

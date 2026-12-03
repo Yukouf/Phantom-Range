@@ -10,7 +10,6 @@ On lance une attaque dans un cyber-range isolé, Falco la voit passer, et un age
 ![vLLM](https://img.shields.io/badge/vLLM-inférence%20locale-30A2FF)
 ![Falco](https://img.shields.io/badge/Falco-détection-00AEC7?logo=falco&logoColor=white)
 ![NVIDIA](https://img.shields.io/badge/GPU-RTX%2012%20Go-76B900?logo=nvidia&logoColor=white)
-![Grafana](https://img.shields.io/badge/Grafana-observabilité-F46800?logo=grafana&logoColor=white)
 ![Status](https://img.shields.io/badge/statut-en%20construction-lightgrey)
 
 </div>
@@ -31,13 +30,11 @@ sequenceDiagram
     participant C as Cible (pod / Juice Shop)
     participant F as Falco
     participant G as Gateway ORCA
-    participant M as MCP Tools
     participant V as vLLM
     S->>C: attaque
     C-->>F: syscalls
     F->>G: alerte
-    G->>M: requêtes
-    M-->>G: contexte
+    G->>C: contexte du pod (API k8s, lecture seule)
     G->>V: prompt
     V-->>G: réponse
     G->>G: rapport ATT&CK + remédiation
@@ -47,13 +44,13 @@ sequenceDiagram
 
 | # | Bloc | Composants | Rôle |
 |---|------|------------|------|
-| 1 | Cyber-range | Scénarios, pod privilégié, OWASP Juice Shop | Cibles vulnérables, egress bloqué |
-| 2 | Détection | Falco, audit Kubernetes | Repère les syscalls et appels API anormaux |
-| 3 | Agent ORCA | Gateway, MCP Tools | Reçoit l'alerte, enquête, rédige le rapport |
+| 1 | Cyber-range | Scénarios, cible `web-legacy`, OWASP Juice Shop (pod privilégié : prévu) | Cibles vulnérables, egress bloqué |
+| 2 | Détection | Falco modern eBPF + règles ORCA validées (audit Kubernetes : prévu) | Repère les syscalls anormaux |
+| 3 | Agent ORCA | Gateway, défenseur `purple.py` (outils MCP : prévus) | Reçoit l'alerte, enquête, rédige le rapport, comble les angles morts |
 | 4 | Inférence | vLLM, modèles Hugging Face | LLM local d'analyse sécurité |
 | 5 | Socle GPU | k3s, RTX 5070 12 Go | Cluster léger et allocation GPU |
 
-Par-dessus, il y a une couche d'observabilité. Loki centralise les logs (Falco, Gateway, MCP Tools, vLLM, k3s), OpenTelemetry les traces, Prometheus les métriques système et DCGM la VRAM et la conso du GPU. Tout remonte dans Grafana, qui sert de salle de contrôle. On y suit aussi le TTFT et le débit en tokens/s de vLLM, pour voir si le modèle tient quand plusieurs alertes tombent en même temps.
+**Prévu, pas encore en place :** une couche d'observabilité. Loki centralise les logs (Falco, Gateway, vLLM, k3s), OpenTelemetry les traces, Prometheus les métriques système et DCGM la VRAM et la conso du GPU. Tout remonte dans Grafana, qui sert de salle de contrôle. On y suit aussi le TTFT et le débit en tokens/s de vLLM, pour voir si le modèle tient quand plusieurs alertes tombent en même temps.
 
 Dans le schéma, le vert c'est l'infra GPU, le rouge l'attaque, l'orange les actions de l'agent et le pointillé la télémétrie.
 
@@ -73,7 +70,7 @@ Dans le schéma, le vert c'est l'infra GPU, le rouge l'attaque, l'orange les act
 - [x] Gateway ORCA (alerte Falco → contexte k8s → vLLM) — outils MCP à faire
 - [x] Génération du rapport ATT&CK (`scripts/06-scenario-shell.sh`)
 - [ ] Observabilité et dashboards Grafana
-- [ ] Phase 3 : défense adaptative (règle Falco ou NetworkPolicy proposée par ORCA, validée par rejeu)
+- [x] Phase 3 : défense adaptative, volet règles Falco (`defender/purple.py`) — volet NetworkPolicy à faire
 - [ ] Phase 4 : attaque adaptative (techniques Atomic Red Team / Stratus Red Team enchaînées selon les détections)
 - [ ] Phase 5 : mémoire des rapports et réentraînement LoRA nocturne chargé à chaud dans vLLM
 
@@ -81,4 +78,4 @@ Le détail de la boucle adaptative est dans [docs/ARCHITECTURE.md](docs/ARCHITEC
 
 ## Avertissement
 
-Ce dépôt déploie exprès des applications vulnérables et des pods privilégiés. À lancer sur une machine de lab, jamais sur un réseau de prod ni exposé sur Internet.
+Ce dépôt déploie exprès des applications vulnérables. À lancer sur une machine de lab, jamais sur un réseau de prod ni exposé sur Internet.

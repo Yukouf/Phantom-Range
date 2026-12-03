@@ -1,5 +1,24 @@
-# Cible du scénario de la phase 2 : un conteneur "legacy" avec un shell.
+# Cible des scénarios : un conteneur "legacy" avec un shell et des secrets FACTICES.
 # Juice Shop est distroless (pas de sh), donc on ne peut pas y ouvrir de shell.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-legacy-files
+  namespace: range
+data:
+  # Valeurs factices : servent d'appât pour T1552.001, ne donnent accès à rien.
+  env: |
+    DB_HOST=postgres.range.svc
+    DB_USER=app
+    DB_PASSWORD=lab-fake-password-not-real
+  aws: |
+    [default]
+    aws_access_key_id = AKIAFAKEFAKEFAKEFAKE
+    aws_secret_access_key = lab/fake/not-a-real-secret
+  config: |
+    listen: 8080
+    log_level: info
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -20,3 +39,17 @@ spec:
         - name: web
           image: busybox:1.37
           command: ["sh", "-c", "echo 'web-legacy up'; while true; do sleep 3600; done"]
+          volumeMounts:
+            - name: files
+              mountPath: /app/.env
+              subPath: env
+            - name: files
+              mountPath: /app/.aws/credentials
+              subPath: aws
+            - name: files
+              mountPath: /app/config.yaml
+              subPath: config
+      volumes:
+        - name: files
+          configMap:
+            name: web-legacy-files

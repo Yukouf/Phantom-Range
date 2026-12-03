@@ -1,0 +1,2 @@
+{"run": "20261203T132941Z", "technique": "T1059.004", "verdict": "deja_detecte", "rules": ["Terminal shell in container"]}
+{"run": "20261203T132941Z", "technique": "T1003.008", "verdict": "deja_detecte", "rules": ["Read sensitive file untrusted"]}

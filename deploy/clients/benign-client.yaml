@@ -1,0 +1,28 @@
+# Client du trafic « normal » rejoué par defender/purple.py (phase 3).
+# Pod permanent : un pod créé à la volée est bloqué quelques secondes par la NetworkPolicy
+# du range, le temps que le contrôleur k3s (kube-router) l'ajoute à ses ensembles d'IP.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: clients
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: benign-client
+  namespace: clients
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: benign-client
+  template:
+    metadata:
+      labels:
+        app: benign-client
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: curl
+          image: curlimages/curl:8.11.1
+          command: ["sh", "-c", "while true; do sleep 3600; done"]

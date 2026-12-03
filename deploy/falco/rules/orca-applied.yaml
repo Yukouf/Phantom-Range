@@ -1,0 +1,17 @@
+# Règles générées par ORCA et validées par rejeu (defender/purple.py).
+# Ne pas éditer à la main : la source est orca-rules.json.
+
+# Sonde de disponibilité : prouve que Falco voit les syscalls avant chaque test.
+- rule: ORCA canary
+  desc: "Sonde ORCA (defender/purple.py), pas une détection"
+  condition: spawned_process and container and proc.args contains "orca-canary-ping"
+  output: "ORCA canary k8s_ns=%k8s.ns.name k8s_pod=%k8s.pod.name"
+  priority: NOTICE
+  tags: [orca_canary]
+
+- rule: ORCA T1552.001 Detect Unsecured Credentials in Files
+  desc: "Généré par ORCA (phase 3) pour T1552.001 Unsecured Credentials: Credentials In Files. Detects the reading of sensitive files containing unsecured credentials."
+  condition: "open_read and container and k8s.ns.name = \"range\" and (fd.name glob \"/app/*.env\" or fd.name glob \"/app/*.aws/credentials\")"
+  output: "ORCA T1552.001 détecté (%fd.name) | proc=%proc.name cmd=%proc.cmdline user=%user.name k8s_ns=%k8s.ns.name k8s_pod=%k8s.pod.name container=%container.name"
+  priority: CRITICAL
+  tags: [orca_generated, T1552, T1552.001, mitre_credential_access]

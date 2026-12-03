@@ -126,8 +126,8 @@ async def alert(req: Request):
     a = await req.json()
     f = a.get("output_fields", {})
     ns, pod = f.get("k8s.ns.name"), f.get("k8s.pod.name")
-    if ns not in WATCH_NS or not pod:
-        return {"ignored": True}
+    if ns not in WATCH_NS or not pod or "orca_canary" in a.get("tags", []):
+        return {"ignored": True}  # hors périmètre, ou sonde de disponibilité de Falco
     key = (ns, pod)
     if key not in incidents:
         incidents[key] = []
