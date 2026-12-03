@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/img/banner.webp" alt="Phantom Range: AI attacks. AI defends. One GPU." width="100%"></p>
+
 # 🐋 Phantom Range : une IA qui attaque, une IA qui défend, sur un seul GPU
 
 <p align="center">
@@ -46,6 +48,11 @@ Le projet, c'est cette boucle. Ici l'« immeuble » est un cluster Kubernetes, e
 
 ## 🔁 Comment ça marche
 
+<p align="center"><img src="docs/img/loop.webp" alt="AI attacks, Falco watches, AI writes a new rule, rule tested" width="80%"></p>
+
+<details>
+<summary>Schéma détaillé</summary>
+
 ```mermaid
 flowchart LR
     R["🔴 IA red team<br/>(choisit une technique)"] -->|attaque| T["🎯 Cibles<br/>range isolé"]
@@ -60,6 +67,8 @@ flowchart LR
     F1 -->|alerte| G["🧠 Gateway ORCA<br/>rapport ATT&CK"]
     G <--> L["vLLM<br/>modèle local"]
 ```
+
+</details>
 
 **Sécurité dès la conception :** l'IA n'écrit jamais de code exécuté. Elle remplit un formulaire JSON strict (quel fichier, quel processus, quel namespace) et c'est le code qui construit la règle. Le red team ne peut choisir que dans une liste fixe de commandes.
 

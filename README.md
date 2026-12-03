@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/img/banner.webp" alt="Phantom Range: AI attacks. AI defends. One GPU." width="100%"></p>
+
 # 🐋 Phantom Range: an AI that attacks, an AI that defends, on one GPU
 
 <p align="center">
@@ -46,6 +48,11 @@ That loop is the project. Here the "building" is a Kubernetes cluster and the "t
 
 ## 🔁 How it works
 
+<p align="center"><img src="docs/img/loop.webp" alt="AI attacks, Falco watches, AI writes a new rule, rule tested" width="80%"></p>
+
+<details>
+<summary>Detailed diagram</summary>
+
 ```mermaid
 flowchart LR
     R["🔴 AI red team<br/>(picks a technique)"] -->|attack| T["🎯 Targets<br/>isolated range"]
@@ -60,6 +67,8 @@ flowchart LR
     F1 -->|alert| G["🧠 ORCA gateway<br/>ATT&CK report"]
     G <--> L["vLLM<br/>local model"]
 ```
+
+</details>
 
 **Safety by design:** the AI never writes code that runs. It fills in a strict JSON form (which file, which process, which namespace) and the code builds the rule. The red team can only pick from a fixed list of commands.
 
