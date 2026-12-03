@@ -11,8 +11,9 @@ Pour chaque tactique :
   - si elle passe sans alerte : évasion trouvée = angle mort, on passe à la
     tactique suivante ; si toutes les variantes sont vues, la tactique est couverte.
 
-Avec --defend, chaque angle mort est ensuite confié au défenseur (phase 3,
-defender/purple.py) puis rejoué : la boucle attaque -> défense est complète.
+Avec --defend : manche 1 (attaque), chaque angle mort est confié au défenseur
+(phase 3, defender/purple.py), puis manche 2 : le red team rejoue TOUTE la
+campagne contre les nouvelles règles et doit s'adapter (autres variantes).
 
 Aucune invention : seulement les commandes du catalogue (Atomic Red Team /
 Stratus Red Team), exécutées dans le namespace range, qui n'a aucune sortie réseau.
@@ -79,18 +80,20 @@ def log(entry: dict) -> None:
         fh.write(json.dumps({"run": RUN_ID, **entry}, ensure_ascii=False) + "\n")
 
 
-def campaign(pod: str) -> list[dict]:
+def campaign(pod: str, rnd: int) -> list[dict]:
     history: list[dict] = []
     for tactic in CAT["kill_chain"]:
         remaining = [t for t in CAT["techniques"] if t["tactic"] == tactic]
-        lab.say(f"## Tactique {tactic} ({len(remaining)} variante(s))")
+        lab.say(f"## Manche {rnd} — tactique {tactic} ({len(remaining)} variante(s))")
         while remaining:
             tech, why = pick(tactic, remaining, history)
+            fallback = why.startswith("repli")
             remaining = [t for t in remaining if t["key"] != tech["key"]]
+            started = lab.now().isoformat(timespec="seconds")
             alerts = lab.play(pod, tech)
             rules = sorted({a["rule"] for a in alerts})
-            step = {"key": tech["key"], "mitre": tech["id"], "tactic": tactic, "detected": bool(alerts),
-                    "rules": rules, "planner": why, "at": lab.now().isoformat(timespec="seconds")}
+            step = {"round": rnd, "key": tech["key"], "mitre": tech["id"], "tactic": tactic,
+                    "detected": bool(alerts), "rules": rules, "planner": why, "fallback": fallback, "at": started}
             history.append(step)
             log({"event": "step", **step})
             if alerts:
@@ -103,54 +106,63 @@ def campaign(pod: str) -> list[dict]:
     return history
 
 
-def write_report(before: list[dict], defense: list[dict], after: list[dict]) -> None:
-    def table(h: list[dict]) -> list[str]:
-        rows = ["| Tactique | Variante | MITRE | Résultat | Règle(s) Falco |", "|---|---|---|---|---|"]
-        rows += [f"| {s['tactic']} | `{s['key']}` | {s['mitre']} | {'détecté' if s['detected'] else '**évasion**'} "
-                 f"| {', '.join(s['rules']) or '—'} |" for s in h]
-        return rows
+def table(h: list[dict]) -> list[str]:
+    rows = ["| Tactique | Variante | MITRE | Résultat | Règle(s) Falco |", "|---|---|---|---|---|"]
+    rows += [f"| {s['tactic']} | `{s['key']}` | {s['mitre']} | {'détecté' if s['detected'] else '**évasion**'} "
+             f"| {', '.join(s['rules']) or '—'} |" for s in h]
+    return rows
 
-    gaps = [s for s in before if not s["detected"]]
-    lines = [f"# Campagne red team {RUN_ID}", "",
-             f"- Variantes jouées : {len(before)} — évasions : {len(gaps)}",
-             f"- Tactiques : {', '.join(CAT['kill_chain'])}", "", "## Campagne", "", *table(before), ""]
-    if defense:
-        lines += ["## Défense adaptative (phase 3)", ""]
-        lines += [f"- `{d['technique']}` : {d['verdict']} {d.get('rule', '')}" for d in defense]
-        lines += ["", "## Rejeu des évasions après défense", "", *table(after), ""]
-    lines += ["## Choix du planificateur", ""]
-    lines += [f"- `{s['key']}` : {s['planner']}" for s in before]
+
+def write_report(rounds: list[dict]) -> None:
+    lines = [f"# Campagne red team {RUN_ID}", "", f"- Tactiques : {', '.join(CAT['kill_chain'])}"]
+    for r in rounds:
+        steps = r["steps"]
+        llm = [s for s in steps if not s["planner"].startswith("seule candidate")]
+        fb = sum(s["fallback"] for s in llm)
+        lines += ["", f"## Manche {r['round']}", "",
+                  f"- Variantes jouées : {len(steps)} — évasions : {sum(not s['detected'] for s in steps)}",
+                  f"- Choix faits par le LLM : {len(llm) - fb} / {len(llm)} (replis : {fb})", "", *table(steps), ""]
+        if r["defense"]:
+            lines += ["### Défense adaptative", ""]
+            for d in r["defense"]:
+                why = ""
+                if d["verdict"] == "rejetee":
+                    why = " — raison : " + (d.get("attempts") or [{}])[-1].get("error", "?")
+                lines.append(f"- `{d['technique']}` : {d['verdict']} {d.get('rule', '')}{why}")
+            lines.append("")
+        lines += ["### Choix du planificateur", ""]
+        lines += [f"- `{s['key']}` : {s['planner']}" for s in steps]
     REPORT.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main() -> int:
-    defend = "--defend" in sys.argv[1:]
+    args = sys.argv[1:]
+    defend = "--defend" in args
+    n_rounds = 2 if defend else 1  # manche 2 = le red team rejoue contre les nouvelles règles
     pod = lab.victim_pod()
     lab.say(f"Campagne {RUN_ID} sur {lab.NS}/{pod} — journal : {LOG.relative_to(ROOT)}")
     lab.load_into_falco(lab.applied_rules(), pod)  # Falco = règles validées, capteur prêt
-
-    history = campaign(pod)
-    gaps = [s for s in history if not s["detected"]]
-    defense, after = [], []
-    if defend and gaps:
-        lab.say(f"## Défense : {len(gaps)} angle(s) mort(s) confié(s) au défenseur")
-        by_key = {t["key"]: t for t in CAT["techniques"]}
-        for g in gaps:
-            res = lab.defend(by_key[g["key"]], pod)
-            lab.record(res)
-            log({"event": "defense", **res})
-            defense.append(res)
-        lab.say("## Rejeu des évasions avec les règles finales")
-        lab.load_into_falco(lab.applied_rules(), pod)
-        for g in gaps:
-            alerts = lab.play(pod, by_key[g["key"]])
-            s = {**g, "detected": bool(alerts), "rules": sorted({a["rule"] for a in alerts}), "planner": g["planner"]}
-            after.append(s)
-            log({"event": "replay_after_defense", **s})
-            lab.say(f"   {g['key']:<16} {'désormais DÉTECTÉ' if alerts else 'toujours en évasion'}")
-
-    write_report(history, defense, after)
+    by_key = {t["key"]: t for t in CAT["techniques"]}
+    rounds = []
+    for rnd in range(1, n_rounds + 1):
+        steps = campaign(pod, rnd)
+        r = {"round": rnd, "steps": steps, "defense": []}
+        rounds.append(r)
+        gaps = [s for s in steps if not s["detected"]]
+        if defend and gaps and rnd < n_rounds:
+            lab.say(f"## Défense : {len(gaps)} angle(s) mort(s) confié(s) au défenseur")
+            for g in gaps:
+                res = lab.defend(by_key[g["key"]], pod)
+                lab.record(res)
+                log({"event": "defense", "round": rnd, **res})
+                r["defense"].append(res)
+            lab.load_into_falco(lab.applied_rules(), pod)
+    write_report(rounds)
     lab.say(f"Rapport : {REPORT.relative_to(ROOT)}")
+    llm = [s for r in rounds for s in r["steps"] if not s["planner"].startswith("seule candidate")]
+    if llm and all(s["fallback"] for s in llm):
+        lab.say("ÉCHEC : aucun choix n'a été fait par le LLM (que des replis)")
+        return 1
     return 0
 
 

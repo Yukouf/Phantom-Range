@@ -28,5 +28,35 @@
     ],
     "technique": "T1613",
     "validated_at": "2026-12-03T14:50:12+00:00"
+  },
+  {
+    "rule": "ORCA T1082 Detect Unprivileged System Information Discovery",
+    "desc": "Généré par ORCA (phase 3) pour T1082 System Information Discovery. Unprivileged processes should not be able to read sensitive system files like /proc/version and /etc/os-release.",
+    "condition": "open_read and container and k8s.ns.name = \"range\" and (fd.name glob \"/proc/version*\" or fd.name glob \"/etc/os-release*\")",
+    "output": "ORCA T1082 détecté (%fd.name) | proc=%proc.name cmd=%proc.cmdline user=%user.name k8s_ns=%k8s.ns.name k8s_pod=%k8s.pod.name container=%container.name",
+    "priority": "CRITICAL",
+    "tags": [
+      "orca_generated",
+      "T1082",
+      "T1082",
+      "mitre_discovery"
+    ],
+    "technique": "T1082",
+    "validated_at": "2026-12-03T14:59:22+00:00"
+  },
+  {
+    "rule": "ORCA T1613-head Detect T1613 Container Discovery using head and grep",
+    "desc": "Généré par ORCA (phase 3) pour T1613 Container Discovery (head, /proc/self, mountinfo). This rule detects the use of 'head' to read '/proc/self/cgroup', which is a common technique for discovering container information.",
+    "condition": "spawned_process and container and k8s.ns.name = \"range\" and (proc.args contains \"/proc/self/cgroup\") and proc.name in (head)",
+    "output": "ORCA T1613-head détecté (%proc.args) | proc=%proc.name cmd=%proc.cmdline user=%user.name k8s_ns=%k8s.ns.name k8s_pod=%k8s.pod.name container=%container.name",
+    "priority": "CRITICAL",
+    "tags": [
+      "orca_generated",
+      "T1613",
+      "T1613",
+      "mitre_discovery"
+    ],
+    "technique": "T1613-head",
+    "validated_at": "2026-12-03T15:11:04+00:00"
   }
 ]

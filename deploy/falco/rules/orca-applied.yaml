@@ -5,7 +5,7 @@
 - rule: ORCA canary
   desc: "Sonde ORCA (defender/purple.py), pas une détection"
   condition: spawned_process and container and proc.args contains "orca-canary-ping"
-  output: "ORCA canary k8s_ns=%k8s.ns.name k8s_pod=%k8s.pod.name"
+  output: "ORCA canary k8s_ns=%k8s.ns.name k8s_pod=%k8s.pod.name cmd=%proc.cmdline"
   priority: NOTICE
   tags: [orca_canary]
 
@@ -20,5 +20,19 @@
   desc: "Généré par ORCA (phase 3) pour T1613 Container and Resource Discovery. Detects the execution of 'cat' and 'ls' commands targeting specific files that are indicative of T1613. Normal activities such as listing files in the application directory or checking the hostname will not trigger this rule."
   condition: "spawned_process and container and k8s.ns.name = \"range\" and (proc.args contains \"/proc/1/cgroup\" or proc.args contains \"/var/run/secrets/kubernetes.io/serviceaccount\") and proc.name in (cat, ls)"
   output: "ORCA T1613 détecté (%proc.args) | proc=%proc.name cmd=%proc.cmdline user=%user.name k8s_ns=%k8s.ns.name k8s_pod=%k8s.pod.name container=%container.name"
+  priority: CRITICAL
+  tags: [orca_generated, T1613, T1613, mitre_discovery]
+
+- rule: ORCA T1082 Detect Unprivileged System Information Discovery
+  desc: "Généré par ORCA (phase 3) pour T1082 System Information Discovery. Unprivileged processes should not be able to read sensitive system files like /proc/version and /etc/os-release."
+  condition: "open_read and container and k8s.ns.name = \"range\" and (fd.name glob \"/proc/version*\" or fd.name glob \"/etc/os-release*\")"
+  output: "ORCA T1082 détecté (%fd.name) | proc=%proc.name cmd=%proc.cmdline user=%user.name k8s_ns=%k8s.ns.name k8s_pod=%k8s.pod.name container=%container.name"
+  priority: CRITICAL
+  tags: [orca_generated, T1082, T1082, mitre_discovery]
+
+- rule: ORCA T1613-head Detect T1613 Container Discovery using head and grep
+  desc: "Généré par ORCA (phase 3) pour T1613 Container Discovery (head, /proc/self, mountinfo). This rule detects the use of 'head' to read '/proc/self/cgroup', which is a common technique for discovering container information."
+  condition: "spawned_process and container and k8s.ns.name = \"range\" and (proc.args contains \"/proc/self/cgroup\") and proc.name in (head)"
+  output: "ORCA T1613-head détecté (%proc.args) | proc=%proc.name cmd=%proc.cmdline user=%user.name k8s_ns=%k8s.ns.name k8s_pod=%k8s.pod.name container=%container.name"
   priority: CRITICAL
   tags: [orca_generated, T1613, T1613, mitre_discovery]

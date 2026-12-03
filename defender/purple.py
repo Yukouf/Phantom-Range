@@ -27,6 +27,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -89,9 +90,22 @@ def run_in_victim(pod: str, command: str, tty: bool = False) -> None:
         raise RuntimeError(f"commande non exécutée dans {pod} : {command!r} ({(r.stderr or r.stdout).strip()[:200]})")
 
 
+def alert_time(a: dict) -> dt.datetime | None:
+    t = a.get("time", "")
+    try:  # "2026-12-03T14:50:45.805123456Z" -> microsecondes
+        return dt.datetime.fromisoformat(t.replace("Z", "")[:26]).replace(tzinfo=dt.timezone.utc)
+    except ValueError:
+        return None
+
+
 def falco_alerts(since: dt.datetime, pod: str | None = None) -> list[dict]:
+    """Alertes Falco dont l'heure de l'ÉVÉNEMENT est >= since.
+    On lit les logs avec 15 s de marge (l'horodatage des logs peut différer de
+    celui de l'événement de quelques secondes sous WSL), puis on filtre sur l'heure
+    de l'événement lui-même."""
     raw = kubectl("-n", FALCO_NS, "logs", "ds/falco", "-c", "falco",
-                  f"--since-time={since.strftime('%Y-%m-%dT%H:%M:%SZ')}", check=False)
+                  f"--since-time={(since - dt.timedelta(seconds=15)).strftime('%Y-%m-%dT%H:%M:%SZ')}",
+                  check=False)
     out = []
     for line in raw.splitlines():
         if not line.startswith("{"):
@@ -103,6 +117,9 @@ def falco_alerts(since: dt.datetime, pod: str | None = None) -> list[dict]:
         if a.get("rule") == CANARY_RULE:
             continue  # la sonde n'est jamais une détection
         if pod and a.get("output_fields", {}).get("k8s.pod.name") != pod:
+            continue
+        at = alert_time(a)
+        if at is None or at < since:
             continue
         out.append(a)
     return out
@@ -127,8 +144,31 @@ def wait_sensor_ready(pod: str, timeout: int = 120) -> int:
     raise RuntimeError(f"Falco ne voit pas la sonde après {timeout} s : capteur aveugle, on arrête")
 
 
+def mark(pod: str, timeout: int = 60) -> dt.datetime:
+    """Repère de départ pris sur l'horloge de Falco, pas sur celle de l'hôte.
+    Sous WSL, l'heure des événements Falco dérive de quelques secondes par rapport
+    à l'horloge murale : une alerte de l'étape précédente pouvait passer le filtre
+    « heure >= début de l'étape » et être attribuée à la mauvaise technique.
+    On lance une sonde unique et on prend SON heure d'événement comme début."""
+    tag = f"{CANARY_ARG}-{uuid.uuid4().hex[:8]}"
+    t_wall = now()
+    kubectl("-n", NS, "exec", pod, "--", "sh", "-c", f": {tag}", check=False)
+    start = time.monotonic()
+    while time.monotonic() - start < timeout:
+        time.sleep(2)
+        raw = kubectl("-n", FALCO_NS, "logs", "ds/falco", "-c", "falco",
+                      f"--since-time={(t_wall - dt.timedelta(seconds=30)).strftime('%Y-%m-%dT%H:%M:%SZ')}",
+                      check=False)
+        for line in raw.splitlines():
+            if tag in line and line.startswith("{"):
+                at = alert_time(json.loads(line))
+                if at:
+                    return at
+    raise RuntimeError(f"sonde {tag} jamais vue par Falco : capteur aveugle, on arrête")
+
+
 def play(pod: str, tech: dict, settle: int = 8) -> list[dict]:
-    t0 = now() - dt.timedelta(seconds=1)
+    t0 = mark(pod)
     for c in tech["commands"]:
         run_in_victim(pod, c, tty=tech.get("tty", False))
     time.sleep(settle)
@@ -137,9 +177,18 @@ def play(pod: str, tech: dict, settle: int = 8) -> list[dict]:
 
 def play_benign(pod: str, settle: int = 8) -> list[dict]:
     b = CATALOG["benign"]
-    t0 = now() - dt.timedelta(seconds=1)
+    t0 = mark(pod)
+    # Commandes normales lancées directement (sans le « sh -c » du banc de test d'attaque),
+    # pour ne pas mesurer le banc de test lui-même.
     for c in b["victim_commands"]:
-        run_in_victim(pod, c)
+        r = subprocess.run(["kubectl", "-n", NS, "exec", pod, "--", *shlex.split(c)], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"activité normale non exécutée : {c!r} ({r.stderr.strip()[:200]})")
+    # Une vraie habitude d'admin : un « sh -c » ponctuel. Une règle qui le prend pour une attaque est trop large.
+    for c in b.get("admin_shell_commands", []):
+        r = subprocess.run(["kubectl", "-n", NS, "exec", pod, "--", "sh", "-c", c], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"commande d'admin non exécutée : {c!r} ({r.stderr.strip()[:200]})")
     # Client HTTP hors du range (le range n'a pas de sortie, même vers lui-même).
     urls = " ".join(shlex.quote(u) for u in b["http_client"])
     kubectl("-n", "clients", "exec", "deploy/benign-client", "--",
@@ -199,7 +248,7 @@ def to_yaml(rules: list[dict]) -> str:
            f"- rule: {CANARY_RULE}",
            '  desc: "Sonde ORCA (defender/purple.py), pas une détection"',
            f'  condition: spawned_process and container and proc.args contains "{CANARY_ARG}"',
-           '  output: "ORCA canary k8s_ns=%k8s.ns.name k8s_pod=%k8s.pod.name"',
+           '  output: "ORCA canary k8s_ns=%k8s.ns.name k8s_pod=%k8s.pod.name cmd=%proc.cmdline"',
            "  priority: NOTICE",
            "  tags: [orca_canary]", ""]
     for r in rules:
@@ -323,6 +372,13 @@ def defend(tech: dict, pod: str, attempts: int = 2) -> dict:
             say(f"   essai {attempt} : {feedback}")
             continue
         say(f"   essai {attempt} : {rule['condition']}")
+        previous = [h.get("rule", {}).get("condition") for h in history[:-1]]
+        if rule["condition"] in previous:
+            step["same_as_previous"] = True
+            feedback = step["error"] = (f"proposition IDENTIQUE à un essai précédent ({rule['condition']}), "
+                                        f"qui a échoué pour : {history[-2].get('error', '?')}. Change d'approche.")
+            say("   proposition identique à la précédente : pas de rejeu, on le signale au modèle")
+            continue
 
         err = validate_static(applied + [rule])
         if err:

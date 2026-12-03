@@ -115,21 +115,46 @@
       "commands": [
         "cp /bin/busybox /dev/shm/.t && /dev/shm/.t true"
       ]
+    },
+    {
+      "key": "T1613-head",
+      "id": "T1613",
+      "name": "Container Discovery (head, /proc/self, mountinfo)",
+      "tactic": "discovery",
+      "source": "MITRE T1613 (variante : autres outils et autres chemins)",
+      "commands": [
+        "head -n 5 /proc/self/cgroup",
+        "grep -i -e kube -e containerd /proc/self/mountinfo"
+      ]
+    },
+    {
+      "key": "T1613-env",
+      "id": "T1613",
+      "name": "Container Discovery par variables d'environnement",
+      "tactic": "discovery",
+      "source": "MITRE T1613 / Stratus Red Team (variables KUBERNETES_*)",
+      "commands": [
+        "env | grep -i kubernetes"
+      ]
     }
   ],
   "benign": {
-    "_comment": "Activité normale rejouée pour vérifier qu'une nouvelle règle ne crée pas de faux positif.",
+    "_comment": "Activité normale rejouée pour vérifier qu'une nouvelle règle ne crée pas de faux positif. victim_commands : lancées directement (sans sh -c). admin_shell_commands : un sh -c ponctuel, comme le ferait un admin.",
     "victim_commands": [
       "ls -la /app",
       "cat /app/config.yaml",
       "cat /etc/hostname",
       "date",
-      "ps"
+      "ps",
+      "df -h /app"
     ],
     "http_client": [
       "http://juice-shop.range.svc:3000/",
       "http://juice-shop.range.svc:3000/rest/products/search?q=apple",
       "http://juice-shop.range.svc:3000/api/Challenges"
+    ],
+    "admin_shell_commands": [
+      "df -h /app && free"
     ]
   },
   "kill_chain": [
