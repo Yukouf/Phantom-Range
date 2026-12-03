@@ -1,0 +1,30 @@
+# Pod « compromis » hors du range : un runner CI du namespace dev.
+# Sert au volet réseau du défenseur : depuis ici, le red team tente d'atteindre
+# les services du range (mouvement latéral). Aucun secret, aucun droit Kubernetes.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dev
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: build-runner
+  namespace: dev
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: build-runner}
+  template:
+    metadata:
+      labels: {app: build-runner}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: runner
+          image: busybox:1.37
+          command: ["sh", "-c", "sleep infinity"]
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}

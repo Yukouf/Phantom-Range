@@ -31,3 +31,5 @@ mounts:
     - name: orca-rules
       mountPath: /etc/falco/rules.d
       readOnly: true
+# Métriques Prometheus (règles déclenchées, événements, CPU/mémoire de Falco)
+metrics: {enabled: true, interval: 15s}

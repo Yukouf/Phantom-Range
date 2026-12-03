@@ -79,26 +79,50 @@ Si l'un des deux échoue, la règle est rejetée et le rapport garde la trace de
 - un 2e Falco (`deploy/falco/values-k8saudit.yaml`) reçoit l'audit de l'API k3s par webhook (`deploy/k8s-audit/`, NodePort 30007) ;
 - la politique d'audit ne garde que `pods/exec`, `attach`, secrets et configmaps (métadonnées, jamais le contenu), RBAC et créations de pods ;
 - résultat : `T1059.004-notty` (un `sh -c` sans terminal), invisible côté syscalls, apparaît côté API : « Attach/Exec Pod », avec le compte et la commande ;
-- **honnêteté de la mesure** : le banc de test passe lui aussi par `kubectl exec`, donc chaque technique déclenche cette alerte. Elle est affichée dans une colonne « API » séparée et **ne compte pas** comme détection de la technique. Distinguer l'attaquant de l'admin demande une identité différente (jeton de compte de service volé), pas encore modélisé : dans le lab tout passe par `system:admin`.
+- **honnêteté de la mesure** : le banc de test passe lui aussi par `kubectl exec`, donc chaque technique déclenche cette alerte. Elle est affichée dans une colonne « API » séparée et **ne compte pas** comme détection de la technique. Pour distinguer l'attaquant de l'admin, le red team joue avec le **jeton volé** du compte de service `ci-deployer` (`deploy/range/stolen-sa.yaml`, droit d'exec trop large, erreur de config courante), l'admin garde `system:admin`. La règle `ORCA T1609 exec par un compte de service` (`deploy/falco/rules/orca-audit-rules.yaml`, écrite à la main) sonne sur chaque exec de l'attaquant et sur aucune action de l'admin (vérifié au démarrage de chaque campagne). Elle détecte l'**accès** (qui, par où), pas la technique jouée ensuite dans le shell.
+- piège rencontré : `kubectl` récent fait l'exec en websocket, que l'API journalise en `get` et non `create`.
 
-Limites connues : le trafic normal de référence est encore petit (5 commandes, 3 requêtes HTTP) ; le volet NetworkPolicy n'est pas fait.
+**Volet réseau (`defender/network.py`)** :
+
+- un pod « runner CI compromis » (`dev/build-runner`) tente d'atteindre l'API admin de Juice Shop (T1210) et de sonder son port (T1046) ;
+- si le flux passe, ORCA choisit (JSON imposé) l'appli à protéger, les namespaces autorisés et les ports ; le script écrit la NetworkPolicy ;
+- validation : l'attaque doit être bloquée **et** le client légitime (`clients/benign-client`) doit encore joindre Juice Shop ;
+- les NetworkPolicy s'additionnent : la règle large `ingress-from-cluster-only` est réécrite pour exclure les applis protégées, sinon elle laisserait tout passer ;
+- résultat : `orca-protect-juice-shop` (seul `clients` sur 3000) promue au 1er essai, T1046 bloqué du même coup.
+
+**Garde-fou contre les règles trop larges** : une règle `sh` + mot-clé `-i`/`env`/`grep` a passé la validation, car l'activité normale de référence ne contenait aucun de ces mots, puis a sonné sur presque toutes les attaques. Corrections : l'activité normale contient maintenant des commandes d'admin avec `grep -i`, `env`, `head` ; les mots-clés trop génériques (options, mots courts, noms de commande) sont refusés à la construction de la règle. La règle a été rejouée et remplacée par une règle précise (`kubernetes`).
+
+Limites connues : le trafic normal de référence reste petit (6 commandes directes, 6 commandes d'admin, 3 requêtes HTTP, 1 flux réseau) ; une règle validée ici peut encore être trop large sur un vrai cluster.
 
 ## 3. L'IA apprend de ses rapports
 
 Deux mécanismes, à deux vitesses :
 
-- **Mémoire (en ligne)** : chaque rapport est indexé avec son verdict (vrai positif, faux positif, règle validée ou rejetée). Pendant une enquête, l'agent cherche les cas proches dans cette mémoire et s'en sert comme contexte.
+- **Mémoire (en ligne)** : chaque rapport est indexé (`index.jsonl`). Pendant une enquête, la Gateway retrouve les 3 incidents passés les plus proches (mêmes règles Falco, mêmes techniques MITRE : recherche déterministe, pas d'embedding) et donne au modèle leur gravité et leur remédiation. Le rapport signale alors la récurrence (« déjà signalé à 13:04 et 13:33 ») et ne répète pas une remédiation qui n'a pas suffi.
 - **Réentraînement LoRA (hors ligne, chaque nuit)** : les rapports validés servent de jeu d'entraînement pour un adaptateur LoRA sur le modèle 7B. Le nouvel adaptateur est **chargé à chaud** dans vLLM.
 
 Contrainte matérielle : avec 12 Go de VRAM, on ne peut pas entraîner et servir en même temps. La nuit, vLLM est arrêté (ou réduit), l'entraînement tourne, puis vLLM redémarre avec l'adaptateur. Chaque version d'adaptateur est notée sur un jeu d'évaluation fixe avant d'être promue ; sinon on garde la précédente.
 
+**Écrit mais pas encore lancé (`training/`, `scripts/10-nightly-lora.sh`)** : aucun adaptateur n'a été entraîné ni évalué à ce jour. Le lancement demande environ 1 h (téléchargement de la base 15 Go, entraînement, évaluation) et au moins 8 rapports sans défaut avec leurs faits (`*.facts.json`, écrits depuis le 03/12).
+
+- chaque rapport garde ses faits d'entrée exacts (`*.facts.json`) ;
+- `checks.py` contrôle un rapport sans LLM : 5 sections, gravité en un mot, aucune technique MITRE ni tactique inventée, récurrence signalée si et seulement si la mémoire en contient ;
+- `export_dataset.py` : un quart des incidents forme un **jeu d'évaluation fixe**, jamais utilisé à l'entraînement ; le reste n'entre dans l'entraînement que s'il passe `checks.py` (auto-distillation filtrée : le modèle réapprend ses bonnes réponses, pas ses erreurs) ;
+- `train_lora.py` : QLoRA 4 bits sur Qwen2.5-7B-Instruct, rang 16, perte sur la réponse seulement ;
+- `eval.py` note la production et le candidat sur le jeu fixe ; promotion **seulement si strictement meilleur**. vLLM recharge l'adaptateur promu à chaque démarrage (`orca-lora`), et la Gateway le préfère à la base quand il est servi.
+
+Limite honnête : le jeu de données est petit (quelques dizaines de rapports) et vient du modèle lui-même. On peut corriger des défauts de forme, pas apprendre de nouvelles connaissances. Le vrai gain viendrait de rapports corrigés par un humain.
+
 ## 4. Ce qu'affiche Grafana
 
-- couverture ATT&CK (techniques jouées / détectées / non détectées) ;
-- temps de détection par technique ;
-- règles ajoutées par la défense adaptative, avec leur résultat de rejeu ;
-- score de chaque version de l'IA (modèle de base, puis adaptateurs LoRA successifs) ;
-- santé du socle : VRAM, TTFT et tokens/s de vLLM.
+En place (`deploy/observability/`, tableau « Phantom Range — ORCA ») :
+
+- rapports écrits, rapports avec mémoire, délai alerte → rapport, temps LLM ;
+- alertes par règle : Falco syscalls et Falco audit API ;
+- vLLM : TTFT p50/p95, tokens/s, requêtes en cours, cache KV ;
+- santé de Falco : événements noyau perdus (doit rester à 0, sinon un « 0 alerte » ne prouve rien), mémoire.
+
+Pas encore : couverture ATT&CK par campagne et score de chaque adaptateur LoRA dans Grafana (ces chiffres sont aujourd'hui dans `runs/`), VRAM via DCGM.
 
 ## 5. Ordre de construction
 

@@ -1,0 +1,18 @@
+# Règle d'audit de l'API, écrite à la main (pas générée par ORCA).
+# kubectl récent fait l'exec en websocket : l'API le journalise en « get », pas « create ».
+# Un compte de service (identité de machine) qui ouvre un shell dans un pod du
+# range : un pipeline CI n'a aucune raison légitime de le faire. Les humains
+# (admin) passent par leur propre identité et ne déclenchent pas cette règle.
+- rule: ORCA T1609 exec par un compte de service
+  desc: Exec/attach dans un pod du range par un compte de service (jeton volé probable)
+  condition: >
+    kevt_started and pod_subresource and (kcreate or kget)
+    and ka.target.subresource in (exec, attach)
+    and ka.target.namespace = range
+    and ka.user.name startswith "system:serviceaccount:"
+  output: >
+    Exec dans un pod par un compte de service (user=%ka.user.name pod=%ka.target.name
+    ns=%ka.target.namespace commande=%ka.uri.param[command] ip=%ka.sourceips)
+  priority: WARNING
+  source: k8s_audit
+  tags: [k8s, orca, mitre_execution, T1609, T1078.004]

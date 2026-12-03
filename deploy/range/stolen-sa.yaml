@@ -1,0 +1,37 @@
+# Modèle de menace : un jeton de compte de service VOLÉ.
+# ci-deployer est le compte d'un pipeline CI, trop permissif (il a le droit
+# d'exec dans les pods du namespace range : erreur de config courante).
+# Le red team rejoue ses techniques avec CE jeton, l'admin garde system:admin.
+# Ainsi l'audit de l'API peut distinguer l'attaquant de l'admin par l'identité.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ci-deployer
+  namespace: range
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ci-deployer
+  namespace: range
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create", "get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ci-deployer
+  namespace: range
+subjects:
+  - kind: ServiceAccount
+    name: ci-deployer
+    namespace: range
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ci-deployer

@@ -1,0 +1,26 @@
+# Grafana (chart grafana/grafana 10.5.15) : la « salle de contrôle » du lab.
+# Accès : kubectl -n observability port-forward svc/grafana 3000:80
+# Login : admin, mot de passe dans le secret (voir scripts/09-deploy-observability.sh).
+persistence: {enabled: false}
+resources:
+  requests: {cpu: 50m, memory: 128Mi}
+  limits: {memory: 512Mi}
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: prom
+        type: prometheus
+        url: http://prometheus-server.observability.svc
+        isDefault: true
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: orca
+        folder: Phantom Range
+        type: file
+        options: {path: /var/lib/grafana/dashboards/orca}
+dashboardsConfigMaps:
+  orca: grafana-dashboard-orca

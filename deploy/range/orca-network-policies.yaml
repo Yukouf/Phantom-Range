@@ -1,0 +1,79 @@
+# Généré par defender/network.py (NetworkPolicy validées par rejeu). Ne pas éditer.
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "name": "ingress-from-cluster-only",
+    "namespace": "range"
+  },
+  "spec": {
+    "podSelector": {
+      "matchExpressions": [
+        {
+          "key": "app",
+          "operator": "NotIn",
+          "values": [
+            "juice-shop"
+          ]
+        }
+      ]
+    },
+    "policyTypes": [
+      "Ingress"
+    ],
+    "ingress": [
+      {
+        "from": [
+          {
+            "namespaceSelector": {}
+          }
+        ]
+      }
+    ]
+  }
+}
+---
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "name": "orca-protect-juice-shop",
+    "namespace": "range",
+    "labels": {
+      "generated-by": "orca"
+    },
+    "annotations": {
+      "orca/technique": "T1210-juice-admin",
+      "orca/rationale": "Autorise uniquement les connexions provenant du namespace 'clients' vers l'application 'juice-shop' sur le port 3000, empêchant ainsi toute connexion non autorisée provenant du namespace 'dev'."
+    }
+  },
+  "spec": {
+    "podSelector": {
+      "matchLabels": {
+        "app": "juice-shop"
+      }
+    },
+    "policyTypes": [
+      "Ingress"
+    ],
+    "ingress": [
+      {
+        "from": [
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "clients"
+              }
+            }
+          }
+        ],
+        "ports": [
+          {
+            "protocol": "TCP",
+            "port": 3000
+          }
+        ]
+      }
+    ]
+  }
+}

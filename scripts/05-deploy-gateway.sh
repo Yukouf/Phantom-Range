@@ -4,7 +4,7 @@ set -euo pipefail
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 cd "$(dirname "$0")/.."
 
-kubectl -n orca create configmap orca-gateway-code --from-file=gateway/app.py \
+kubectl -n orca create configmap orca-gateway-code --from-file=gateway/app.py --from-file=gateway/mcp_server.py \
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f deploy/orca/gateway.yaml
 kubectl apply -f deploy/range/victim.yaml

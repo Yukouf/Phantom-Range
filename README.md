@@ -46,11 +46,11 @@ sequenceDiagram
 |---|------|------------|------|
 | 1 | Cyber-range | Scénarios, cible `web-legacy`, OWASP Juice Shop (pod privilégié : prévu) | Cibles vulnérables, egress bloqué |
 | 2 | Détection | Falco modern eBPF + règles ORCA validées, Falco k8saudit (audit de l'API) | Repère les syscalls anormaux et les `kubectl exec` |
-| 3 | Agent ORCA | Gateway, défenseur `purple.py` (outils MCP : prévus) | Reçoit l'alerte, enquête, rédige le rapport, comble les angles morts |
-| 4 | Inférence | vLLM, modèles Hugging Face | LLM local d'analyse sécurité |
+| 3 | Agent ORCA | Gateway (mémoire des rapports), serveur MCP, défenseurs `purple.py` et `network.py` | Reçoit l'alerte, enquête, rédige le rapport, comble les angles morts |
+| 4 | Inférence | vLLM, Qwen2.5-7B AWQ + adaptateur LoRA promu | LLM local d'analyse sécurité |
 | 5 | Socle GPU | k3s, RTX 5070 12 Go | Cluster léger et allocation GPU |
 
-**Prévu, pas encore en place :** une couche d'observabilité. Loki centralise les logs (Falco, Gateway, vLLM, k3s), OpenTelemetry les traces, Prometheus les métriques système et DCGM la VRAM et la conso du GPU. Tout remonte dans Grafana, qui sert de salle de contrôle. On y suit aussi le TTFT et le débit en tokens/s de vLLM, pour voir si le modèle tient quand plusieurs alertes tombent en même temps.
+**Observabilité :** Prometheus scrape vLLM, les deux Falco et la Gateway ; Grafana affiche le tableau de bord « Phantom Range — ORCA » (rapports, délai alerte → rapport, alertes par règle, TTFT et tokens/s de vLLM, cache KV, pertes d'événements de Falco). `scripts/09-deploy-observability.sh`. Pas encore en place : Loki (logs), OpenTelemetry (traces), DCGM (VRAM, conso GPU).
 
 Dans le schéma, le vert c'est l'infra GPU, le rouge l'attaque, l'orange les actions de l'agent et le pointillé la télémétrie.
 
@@ -67,14 +67,15 @@ Dans le schéma, le vert c'est l'infra GPU, le rouge l'attaque, l'orange les act
 - [x] vLLM qui sert un modèle sur la carte
 - [x] Cyber-range isolé (NetworkPolicy deny-all egress)
 - [x] Falco et audit Kubernetes (modern eBPF + k8saudit, `scripts/08-enable-k8s-audit.sh`)
-- [x] Gateway ORCA (alerte Falco → contexte k8s → vLLM) — outils MCP à faire
+- [x] Gateway ORCA (alerte Falco → contexte k8s → vLLM) + serveur MCP d'enquête en lecture seule (`gateway/mcp_server.py`)
 - [x] Génération du rapport ATT&CK (`scripts/06-scenario-shell.sh`)
-- [ ] Observabilité et dashboards Grafana
-- [x] Phase 3 : défense adaptative, volet règles Falco (`defender/purple.py`) — volet NetworkPolicy à faire
+- [x] Observabilité : Prometheus + Grafana (`scripts/09-deploy-observability.sh`)
+- [x] Phase 3 : défense adaptative, règles Falco (`defender/purple.py`) et NetworkPolicy (`defender/network.py`)
 - [x] Phase 4 : attaque adaptative (`red/campaign.py` : kill chain, variantes du catalogue choisies par ORCA-red selon les détections, angles morts confiés au défenseur)
-- [ ] Phase 5 : mémoire des rapports et réentraînement LoRA nocturne chargé à chaud dans vLLM
+- [x] Phase 5 : mémoire des rapports (Gateway, testée)
+- [ ] Phase 5 : réentraînement LoRA évalué avant promotion — pipeline écrit (`training/`, `scripts/10-nightly-lora.sh`), **pas encore lancé**
 
-Le détail de la boucle adaptative est dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Le détail de la boucle adaptative est dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Le pitch en 2 minutes : [docs/PITCH.md](docs/PITCH.md).
 
 ## Avertissement
 

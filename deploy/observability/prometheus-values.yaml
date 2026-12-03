@@ -1,0 +1,26 @@
+# Prometheus minimal (chart prometheus-community/prometheus 31.0.2) :
+# seulement le serveur, qui scrape vLLM, Falco et la Gateway ORCA.
+alertmanager: {enabled: false}
+prometheus-pushgateway: {enabled: false}
+prometheus-node-exporter: {enabled: false}
+kube-state-metrics: {enabled: false}
+server:
+  retention: 7d
+  persistentVolume: {size: 4Gi}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  global:
+    scrape_interval: 15s
+# On remplace les jobs par défaut (découverte de tout le cluster) par 3 cibles connues.
+serverFiles:
+  prometheus.yml:
+    scrape_configs:
+      - job_name: vllm
+        static_configs: [{targets: ["vllm.orca.svc:8000"]}]
+      - job_name: orca-gateway
+        static_configs: [{targets: ["orca-gateway.orca.svc:8080"]}]
+      - job_name: falco
+        static_configs: [{targets: ["falco-metrics.falco.svc:8765"]}]
+      - job_name: falco-audit
+        static_configs: [{targets: ["falco-audit-metrics.falco.svc:8765"]}]

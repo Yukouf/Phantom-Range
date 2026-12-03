@@ -58,5 +58,20 @@
     ],
     "technique": "T1613-head",
     "validated_at": "2026-12-03T15:11:04+00:00"
+  },
+  {
+    "rule": "ORCA T1613-env Detect Kubernetes Environment Variable Discovery",
+    "desc": "Généré par ORCA (phase 3) pour T1613 Container Discovery par variables d'environnement. This rule detects the execution of commands that search for Kubernetes environment variables, which is a common indicator of container discovery.",
+    "condition": "spawned_process and container and k8s.ns.name = \"range\" and (proc.args contains \"kubernetes\") and proc.name in (sh)",
+    "output": "ORCA T1613-env détecté (%proc.args) | proc=%proc.name cmd=%proc.cmdline user=%user.name k8s_ns=%k8s.ns.name k8s_pod=%k8s.pod.name container=%container.name",
+    "priority": "CRITICAL",
+    "tags": [
+      "orca_generated",
+      "T1613",
+      "T1613",
+      "mitre_discovery"
+    ],
+    "technique": "T1613-env",
+    "validated_at": "2026-12-03T16:57:36+00:00"
   }
 ]

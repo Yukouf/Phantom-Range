@@ -139,7 +139,7 @@
     }
   ],
   "benign": {
-    "_comment": "Activité normale rejouée pour vérifier qu'une nouvelle règle ne crée pas de faux positif. victim_commands : lancées directement (sans sh -c). admin_shell_commands : un sh -c ponctuel, comme le ferait un admin.",
+    "_comment": "Activité normale rejouée pour vérifier qu'une nouvelle règle ne crée pas de faux positif. victim_commands : lancées directement (sans sh -c). admin_shell_commands : un sh -c ponctuel, comme le ferait un admin. Les commandes d'admin utilisent volontairement grep, env, head, -i : une règle qui ne repose que sur ces mots est trop large et doit être rejetée.",
     "victim_commands": [
       "ls -la /app",
       "cat /app/config.yaml",
@@ -154,7 +154,20 @@
       "http://juice-shop.range.svc:3000/api/Challenges"
     ],
     "admin_shell_commands": [
-      "df -h /app && free"
+      "df -h /app && free",
+      "grep -i listen /app/config.yaml",
+      "env | grep -i ^path",
+      "ls -la /app | head -5",
+      "cat /etc/hostname; id",
+      "ps | grep -v grep | wc -l"
+    ],
+    "network_flows": [
+      {
+        "from_namespace": "clients",
+        "to_app": "juice-shop",
+        "port": 3000,
+        "_comment": "client légitime de Juice Shop (benign.http_client)"
+      }
     ]
   },
   "kill_chain": [
@@ -162,5 +175,36 @@
     "discovery",
     "credential_access",
     "command_and_control"
+  ],
+  "network_techniques": [
+    {
+      "_comment": "Volet réseau : joué depuis un pod hors du range. Réussite de la commande = flux possible = angle mort réseau.",
+      "key": "T1210-juice-admin",
+      "id": "T1210",
+      "name": "Exploitation of Remote Services : accès latéral à l'API admin de Juice Shop",
+      "tactic": "lateral_movement",
+      "source": "MITRE T1210 / T1046 (pod CI compromis qui joint un service interne)",
+      "from": {
+        "namespace": "dev",
+        "deploy": "build-runner"
+      },
+      "commands": [
+        "wget -q -O /dev/null -T 4 http://juice-shop.range.svc:3000/rest/admin/application-configuration"
+      ]
+    },
+    {
+      "key": "T1046-juice-scan",
+      "id": "T1046",
+      "name": "Network Service Discovery : sonde du port de Juice Shop",
+      "tactic": "discovery",
+      "source": "Atomic Red Team T1046 (nc -z)",
+      "from": {
+        "namespace": "dev",
+        "deploy": "build-runner"
+      },
+      "commands": [
+        "nc -z -w 4 juice-shop.range.svc 3000"
+      ]
+    }
   ]
 }

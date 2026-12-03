@@ -37,3 +37,11 @@ falco:
       library_path: libjson.so
       init_config: ""
   load_plugins: [k8saudit, json]
+mounts:
+  volumes:
+    - name: orca-audit-rules
+      configMap: {name: orca-audit-rules, optional: true}
+  volumeMounts:
+    - {name: orca-audit-rules, mountPath: /etc/falco/rules.d, readOnly: true}
+# Métriques Prometheus (règles déclenchées, événements, CPU/mémoire de Falco)
+metrics: {enabled: true, interval: 15s}

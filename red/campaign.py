@@ -123,14 +123,17 @@ def table(h: list[dict]) -> list[str]:
 def write_report(rounds: list[dict]) -> None:
     lines = [f"# Campagne red team {RUN_ID}", "", f"- Tactiques : {', '.join(CAT['kill_chain'])}",
              "- « Résultat » = Falco syscalls (dans le conteneur). « API » = Falco k8saudit : il voit",
-             "  chaque kubectl exec, y compris celui du banc de test, donc il ne compte pas comme détection",
-             "  de la technique ; il montre qui est entré et par où (MITRE T1609)."]
+             "  chaque kubectl exec. L'attaquant utilise le jeton volé du compte ci-deployer, l'admin",
+             "  system:admin : la règle ORCA T1609 sonne sur le premier, pas sur le second (vérifié au",
+             "  démarrage). Elle repère l'accès (qui, par où), pas la technique jouée dans le shell."]
     for r in rounds:
         steps = r["steps"]
         llm = [s for s in steps if not s["planner"].startswith("seule candidate")]
         fb = sum(s["fallback"] for s in llm)
+        api_hit = sum(any(x.startswith("ORCA T1609") for x in s.get("api_rules", [])) for s in steps)
         lines += ["", f"## Manche {r['round']}", "",
-                  f"- Variantes jouées : {len(steps)} — évasions : {sum(not s['detected'] for s in steps)}",
+                  f"- Variantes jouées : {len(steps)} — évasions syscall : {sum(not s['detected'] for s in steps)}",
+                  f"- Exec par le jeton volé repéré par l'API (ORCA T1609) : {api_hit} / {len(steps)}",
                   f"- Choix faits par le LLM : {len(llm) - fb} / {len(llm)} (replis : {fb})", "", *table(steps), ""]
         if r["defense"]:
             lines += ["### Défense adaptative", ""]
@@ -152,6 +155,8 @@ def main() -> int:
     pod = lab.victim_pod()
     lab.say(f"Campagne {RUN_ID} sur {lab.NS}/{pod} — journal : {LOG.relative_to(ROOT)}")
     lab.load_into_falco(lab.applied_rules(), pod)  # Falco = règles validées, capteur prêt
+    lab.check_audit_baseline(pod)
+    lab.say(f"Audit API : trafic normal de l'admin → 0 alerte {lab.AUDIT_RULE_PREFIX}. L'attaquant joue avec le jeton volé {lab.ATTACKER_SA}.")
     by_key = {t["key"]: t for t in CAT["techniques"]}
     rounds = []
     for rnd in range(1, n_rounds + 1):

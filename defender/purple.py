@@ -17,6 +17,7 @@ Pour chaque technique du catalogue :
     python3 defender/purple.py T1552.001     # une technique
 Sans dépendance externe : bibliothèque standard uniquement.
 """
+import base64
 import datetime as dt
 import json
 import os
@@ -76,15 +77,35 @@ def victim_pod() -> str:
                    "-o", "jsonpath={.items[0].metadata.name}").strip()
 
 
+ATTACKER_SA = "ci-deployer"  # jeton volé (deploy/range/stolen-sa.yaml)
+_attacker: list[str] = []
+
+
+def attacker_kubectl() -> list[str]:
+    """kubectl avec le jeton VOLÉ du compte ci-deployer, sans le certificat admin.
+    L'attaque ne passe donc pas par system:admin : l'audit de l'API voit l'identité
+    de l'attaquant, l'admin (trafic normal) garde la sienne."""
+    if not _attacker:
+        cfg = pathlib.Path(os.environ["KUBECONFIG"]).read_text()
+        server = re.search(r"server:\s*(\S+)", cfg).group(1)
+        ca = base64.b64decode(re.search(r"certificate-authority-data:\s*(\S+)", cfg).group(1))
+        ca_file = pathlib.Path(tempfile.gettempdir()) / "orca-attacker-ca.crt"
+        ca_file.write_bytes(ca)
+        token = kubectl("-n", NS, "create", "token", ATTACKER_SA, "--duration=2h").strip()
+        _attacker.extend(["kubectl", "--kubeconfig=/dev/null", f"--server={server}",
+                          f"--certificate-authority={ca_file}", f"--token={token}"])
+    return list(_attacker)
+
+
 def run_in_victim(pod: str, command: str, tty: bool = False) -> None:
     """Exécute une commande dans la cible. Un code retour non nul de la commande elle-même
     est accepté (find renvoie 1 sur un dossier illisible), mais si kubectl n'a pas pu
     l'exécuter, le test échoue : un « 0 alerte » doit venir d'une commande qui a tourné."""
     if tty:  # la règle « Terminal shell in container » exige un vrai terminal
-        inner = f"kubectl -n {NS} exec -it {pod} -- sh -c {shlex.quote(command + '; echo __ORCA_RAN__')}"
+        inner = " ".join(shlex.quote(x) for x in attacker_kubectl()) +             f" -n {NS} exec -it {pod} -- sh -c {shlex.quote(command + '; echo __ORCA_RAN__')}"
         r = subprocess.run(["script", "-qc", inner, "/dev/null"], capture_output=True, text=True)
     else:
-        r = subprocess.run(["kubectl", "-n", NS, "exec", pod, "--", "sh", "-c", command + "; echo __ORCA_RAN__"],
+        r = subprocess.run([*attacker_kubectl(), "-n", NS, "exec", pod, "--", "sh", "-c", command + "; echo __ORCA_RAN__"],
                            capture_output=True, text=True)
     if "__ORCA_RAN__" not in r.stdout:
         raise RuntimeError(f"commande non exécutée dans {pod} : {command!r} ({(r.stderr or r.stdout).strip()[:200]})")
@@ -229,9 +250,25 @@ def play_benign(pod: str, settle: int = 8) -> list[dict]:
     return falco_alerts(t0)  # tout le cluster : une règle trop large se verrait ailleurs
 
 
+AUDIT_RULE_PREFIX = "ORCA T1609"  # deploy/falco/rules/orca-audit-rules.yaml
+
+
+def check_audit_baseline(pod: str) -> int:
+    """La règle d'audit T1609 ne doit PAS sonner sur l'activité normale de l'admin."""
+    w0 = now()
+    play_benign(pod)
+    fp = [a for a in audit_alerts(w0, pod) if a["rule"].startswith(AUDIT_RULE_PREFIX)]
+    if fp:
+        raise RuntimeError(f"règle d'audit trop large : {len(fp)} alerte(s) sur l'activité normale")
+    return 0
+
+
 # ------------------------------------------------------------ règles Falco
 SAFE_GLOB = re.compile(r"^[A-Za-z0-9_./*?\-\[\]]{2,120}$")
 SAFE_WORD = re.compile(r"^[A-Za-z0-9_.\-]{1,60}$")
+SHELLS = {"sh", "bash", "ash", "dash", "zsh"}
+GENERIC_WORDS = {"env", "grep", "cat", "head", "tail", "echo", "find", "sh", "bash", "ls", "true", "test",
+                 "sed", "awk", "sort", "uniq", "wc", "cut", "tr", "xargs", "printf", "read", "exec"}
 
 
 def render_rule(tech: dict, p: dict) -> dict:
@@ -246,9 +283,16 @@ def render_rule(tech: dict, p: dict) -> dict:
         conds = ["open_read"] + conds + ["(" + " or ".join(f'fd.name glob "{g}"' for g in globs) + ")"]
         what = "%fd.name"
     elif kind == "process_exec":
-        words = [w for w in p.get("arg_keywords", []) if SAFE_WORD.match(w.lstrip("*")) or SAFE_GLOB.match(w)][:10]
+        raw = [w for w in p.get("arg_keywords", []) if SAFE_WORD.match(w.lstrip("*")) or SAFE_GLOB.match(w)][:10]
+        # Mots trop génériques : une option (-i), un mot court, ou un simple nom de commande.
+        # « proc.args contains "-i" » sonnerait sur la moitié des shells du cluster.
+        words = [w for w in raw if len(w) >= 4 and not w.startswith("-") and w.lower() not in GENERIC_WORDS]
         if not procs:
             raise ValueError("process_exec demande au moins un process_names")
+        if raw and not words:
+            raise ValueError(f"mots-clés trop génériques ({raw}) : donne un chemin, un fichier ou un motif précis")
+        if not words and set(procs) & SHELLS:
+            raise ValueError("règle trop large : un shell sans mot-clé précis sonnerait sur toute l'activité normale")
         conds = ["spawned_process"] + conds
         if words:
             conds.append("(" + " or ".join(f'proc.args contains "{w}"' for w in words) + ")")

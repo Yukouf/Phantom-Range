@@ -1,0 +1,47 @@
+# Entraînement LoRA (phase 5). Lancé par scripts/10-nightly-lora.sh, vLLM arrêté :
+# 12 Go de VRAM ne permettent pas d'entraîner et de servir en même temps.
+# VERSION est remplacé par le script (sed) avant l'apply.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: orca-lora-VERSION
+  namespace: orca
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      runtimeClassName: nvidia
+      enableServiceLinks: false
+      containers:
+        - name: train
+          image: pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime
+          command: ["sh", "-c"]
+          args:
+            - >-
+              pip install --no-cache-dir --quiet --root-user-action=ignore
+              transformers==4.56.2 peft==0.17.1 bitsandbytes==0.47.0 accelerate==1.10.1
+              && mkdir -p /cache/orca-lora/data /cache/orca-lora/VERSION
+              && python /code/export_dataset.py /reports /cache/orca-lora/data
+              && cp /cache/orca-lora/data/train.jsonl /cache/orca-lora/data/dataset-stats.json /cache/orca-lora/VERSION/
+              && python /code/train_lora.py /cache/orca-lora/data/train.jsonl /cache/orca-lora/VERSION
+          env:
+            - name: HF_HOME
+              value: /cache
+            - name: PYTORCH_CUDA_ALLOC_CONF
+              value: expandable_segments:True
+          resources:
+            limits:
+              nvidia.com/gpu: 1
+          volumeMounts:
+            - {name: cache, mountPath: /cache}
+            - {name: reports, mountPath: /reports, readOnly: true}
+            - {name: code, mountPath: /code}
+      volumes:
+        - name: cache
+          persistentVolumeClaim: {claimName: hf-cache}
+        - name: reports
+          persistentVolumeClaim: {claimName: orca-reports}
+        - name: code
+          configMap: {name: orca-training-code}
